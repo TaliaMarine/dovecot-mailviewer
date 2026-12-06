@@ -1,0 +1,242 @@
+// Package config loads Franking's configuration from FRK_* environment
+// variables. Secrets may be supplied as mounted files (FRK_<NAME>_FILE), which
+// is how they arrive in Kubernetes (01 §4, P0).
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/netip"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/knadh/koanf/providers/confmap"
+	"github.com/knadh/koanf/providers/env/v2"
+	"github.com/knadh/koanf/v2"
+)
+
+// Roles a process instance can run (01 §1).
+const (
+	RoleAPI       = "api"
+	RoleWorker    = "worker"
+	RoleScheduler = "scheduler"
+)
+
+// Config is the validated runtime configuration.
+type Config struct {
+	HTTPAddr      string   `koanf:"http_addr"`
+	LogLevel      string   `koanf:"log_level"`
+	LogFormat     string   `koanf:"log_format"` // json | text
+	Roles         []string `koanf:"roles"`      // api, worker, scheduler ("all" expands to every role)
+	DatabaseURL   string   `koanf:"database_url"`
+	MasterKeyFile string   `koanf:"master_key_file"`
+	// MasterKeyPreviousFiles lists earlier master keys (comma-separated paths), only while a rotation is under way:
+	// values sealed under them still open, and nothing new is sealed with them (`frk keys rotate`).
+	MasterKeyPreviousFiles []string `koanf:"master_key_previous_files"`
+	// BaseURL is where users reach the app. It decides the OIDC redirect URI, the allowed Origin, and cookie flags.
+	BaseURL string `koanf:"base_url"`
+
+	// Sign-in with an OIDC provider (02 §1). The client secret may come from FRK_OIDC_CLIENT_SECRET_FILE.
+	OIDCIssuerURL    string   `koanf:"oidc_issuer_url"`
+	OIDCClientID     string   `koanf:"oidc_client_id"`
+	OIDCClientSecret string   `koanf:"oidc_client_secret"`
+	RoleClaim        string   `koanf:"role_claim"`
+	AdminGroups      []string `koanf:"admin_groups"`
+	UserGroups       []string `koanf:"user_groups"`
+
+	SessionIdleTimeout     time.Duration `koanf:"session_idle_timeout"`
+	SessionAbsoluteTimeout time.Duration `koanf:"session_absolute_timeout"`
+	GroupsRecheck          time.Duration `koanf:"groups_recheck"`
+
+	// IMAPAddr is the Dovecot IMAPS listener (host:port) the app reads mail from. IMAPCAFile is a PEM file to trust
+	// instead of the system roots, for a self-signed server.
+	IMAPAddr   string `koanf:"imap_addr"`
+	IMAPCAFile string `koanf:"imap_ca_file"`
+
+	// AutoMigrate applies pending migrations when `serve` starts (03 §6). Turn it off to run
+	// `frk migrate` as a separate step, for example as a Kubernetes job.
+	AutoMigrate bool `koanf:"auto_migrate"`
+
+	// Rate limiting per client address. Probes and /metrics are exempt.
+	RateLimitRPS   float64 `koanf:"rate_limit_rps"`
+	RateLimitBurst int     `koanf:"rate_limit_burst"`
+	// The sign-in endpoints get their own, stricter limit. Raise it for tests that sign in many times a minute.
+	AuthRateLimitRPS   float64 `koanf:"auth_rate_limit_rps"`
+	AuthRateLimitBurst int     `koanf:"auth_rate_limit_burst"`
+	// TrustedProxies are the CIDRs whose X-Forwarded-For header is believed (ingress, load balancer).
+	TrustedProxies []string `koanf:"trusted_proxies"`
+}
+
+// secretFields are the keys that may be provided through a *_FILE variable and
+// must never be printed.
+var secretFields = map[string]bool{"database_url": true, "oidc_client_secret": true}
+
+var defaults = map[string]any{
+	"http_addr":  ":8080",
+	"log_level":  "info",
+	"log_format": "json",
+	"roles":      "all",
+
+	"auto_migrate": true,
+	"base_url":     "http://localhost:8080",
+	"role_claim":   "groups",
+	"admin_groups": "mail-admins",
+	"user_groups":  "mail-users",
+
+	"session_idle_timeout":     "8h",
+	"session_absolute_timeout": "168h",
+	"groups_recheck":           "15m",
+
+	"auth_rate_limit_rps":   0.5,
+	"auth_rate_limit_burst": 10,
+	"rate_limit_rps":        20,
+	"rate_limit_burst":      60,
+}
+
+// Load reads configuration from the process environment.
+func Load() (Config, error) {
+	return load(os.Environ())
+}
+
+func load(environ []string) (Config, error) {
+	k := koanf.New(".")
+	if err := k.Load(confmap.Provider(defaults, "."), nil); err != nil {
+		return Config{}, err
+	}
+	err := k.Load(env.Provider(".", env.Opt{
+		Prefix: "FRK_",
+		TransformFunc: func(key, value string) (string, any) {
+			return strings.ToLower(strings.TrimPrefix(key, "FRK_")), value
+		},
+		EnvironFunc: func() []string { return environ },
+	}), nil)
+	if err != nil {
+		return Config{}, err
+	}
+
+	// FRK_<SECRET>_FILE wins over an inline value, so a mounted Secret is authoritative.
+	for name := range secretFields {
+		path := k.String(name + "_file")
+		if path == "" {
+			continue
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return Config{}, fmt.Errorf("config: reading %s_file: %w", name, err)
+		}
+		if err := k.Set(name, strings.TrimSpace(string(b))); err != nil {
+			return Config{}, err
+		}
+	}
+
+	var c Config
+	if err := k.Unmarshal("", &c); err != nil {
+		return Config{}, err
+	}
+	// koanf yields a single string for roles; split it.
+	if raw := k.String("roles"); raw != "" {
+		c.Roles = splitList(raw)
+	}
+	c.MasterKeyPreviousFiles = splitPlain(k.String("master_key_previous_files"))
+	c.TrustedProxies = splitPlain(k.String("trusted_proxies"))
+	c.AdminGroups = splitPlain(k.String("admin_groups"))
+	c.UserGroups = splitPlain(k.String("user_groups"))
+	if err := c.Validate(); err != nil {
+		return Config{}, err
+	}
+	return c, nil
+}
+
+func splitPlain(s string) []string {
+	var out []string
+	for p := range strings.SplitSeq(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func splitList(s string) []string {
+	var out []string
+	for p := range strings.SplitSeq(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	if slices.Contains(out, "all") {
+		return []string{RoleAPI, RoleWorker, RoleScheduler}
+	}
+	return out
+}
+
+// HasRole reports whether this instance runs the given role.
+func (c Config) HasRole(r string) bool { return slices.Contains(c.Roles, r) }
+
+// Validate checks the configuration at boot.
+func (c Config) Validate() error {
+	var errs []error
+	if c.HTTPAddr == "" {
+		errs = append(errs, errors.New("FRK_HTTP_ADDR must not be empty"))
+	}
+	var lvl slog.Level
+	if err := lvl.UnmarshalText([]byte(c.LogLevel)); err != nil {
+		errs = append(errs, fmt.Errorf("FRK_LOG_LEVEL %q is not a valid level", c.LogLevel))
+	}
+	if c.LogFormat != "json" && c.LogFormat != "text" {
+		errs = append(errs, fmt.Errorf("FRK_LOG_FORMAT %q must be json or text", c.LogFormat))
+	}
+	if len(c.Roles) == 0 {
+		errs = append(errs, errors.New("FRK_ROLES must name at least one of api, worker, scheduler, all"))
+	}
+	for _, r := range c.Roles {
+		if r != RoleAPI && r != RoleWorker && r != RoleScheduler {
+			errs = append(errs, fmt.Errorf("FRK_ROLES: unknown role %q", r))
+		}
+	}
+	if c.RateLimitRPS <= 0 || c.RateLimitBurst < 1 || c.AuthRateLimitRPS <= 0 || c.AuthRateLimitBurst < 1 {
+		errs = append(errs, errors.New("the rate limits (FRK_RATE_LIMIT_*, FRK_AUTH_RATE_LIMIT_*) need an RPS above 0 and a burst of at least 1"))
+	}
+	if _, err := c.TrustedProxyPrefixes(); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+// TrustedProxyPrefixes parses FRK_TRUSTED_PROXIES. Bare addresses count as /32 or /128.
+func (c Config) TrustedProxyPrefixes() ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, s := range c.TrustedProxies {
+		if p, err := netip.ParsePrefix(s); err == nil {
+			out = append(out, p)
+		} else if a, err := netip.ParseAddr(s); err == nil {
+			out = append(out, netip.PrefixFrom(a, a.BitLen()))
+		} else {
+			return nil, fmt.Errorf("FRK_TRUSTED_PROXIES: %q is not an address or CIDR", s)
+		}
+	}
+	return out, nil
+}
+
+// SlogLevel returns the parsed log level. Validate guarantees it parses.
+func (c Config) SlogLevel() slog.Level {
+	var l slog.Level
+	_ = l.UnmarshalText([]byte(c.LogLevel))
+	return l
+}
+
+// Redacted returns the configuration as JSON with secrets masked, for
+// `frk config print`.
+func (c Config) Redacted() ([]byte, error) {
+	if c.DatabaseURL != "" {
+		c.DatabaseURL = "***"
+	}
+	if c.OIDCClientSecret != "" {
+		c.OIDCClientSecret = "***"
+	}
+	return json.MarshalIndent(c, "", "  ")
+}

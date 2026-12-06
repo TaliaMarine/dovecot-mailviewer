@@ -1,0 +1,104 @@
+package httpx
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"time"
+
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/api"
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/auth"
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/mailbox"
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/telemetry"
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/webui"
+
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+)
+
+// Deps are what the router needs from the rest of the process.
+type Deps struct {
+	Log   *slog.Logger
+	Build api.Build
+	// Telemetry supplies the metrics registry and the tracer. Required.
+	Telemetry *telemetry.Telemetry
+	// Ready reports whether the instance can serve traffic (for /readyz).
+	// Nil means always ready.
+	Ready func(context.Context) error
+	// Auth provides sign-in and protects the API. Nil leaves the API unprotected and is only for tests.
+	Auth *auth.Service
+	// Mail serves the mailbox endpoints. Nil leaves them out.
+	Mail *mailbox.Service
+	// Limiter throttles requests per client address. Nil disables it.
+	Limiter *Limiter
+	// AuthLimiter is the stricter limit on the sign-in endpoints. Nil disables it.
+	AuthLimiter *Limiter
+	// TrustedProxies are the proxies whose X-Forwarded-For header is believed.
+	TrustedProxies []netip.Prefix
+	// Web serves the single-page app. Nil leaves it out (development: the Vite server serves it).
+	Web *webui.Handler
+	// HSTS tells browsers to insist on HTTPS. Set it when the app is served over HTTPS.
+	HSTS bool
+}
+
+// NewHandler builds the full HTTP handler: probes, metrics and the API.
+func NewHandler(d Deps) http.Handler {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte("ok\n"))
+	})
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		if d.Ready != nil {
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+			defer cancel()
+			if err := d.Ready(ctx); err != nil {
+				d.Log.WarnContext(r.Context(), "not ready", "error", err)
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte("not ready\n")) // no detail: probes are unauthenticated
+				return
+			}
+		}
+		_, _ = w.Write([]byte("ready\n"))
+	})
+	mux.Handle("GET /metrics", promhttp.HandlerFor(d.Telemetry.Registry, promhttp.HandlerOpts{}))
+
+	api.New(mux, d.Build, api.Options{Auth: d.Auth, Mail: d.Mail, Log: d.Log})
+	if d.Auth != nil {
+		var wrap func(http.Handler) http.Handler
+		if d.AuthLimiter != nil {
+			wrap = d.AuthLimiter.Middleware(func(r *http.Request) string { return ClientIP(r, d.TrustedProxies) })
+		}
+		d.Auth.Routes(mux, wrap)
+	}
+
+	// Whatever is left under the server's own prefixes does not exist. Without these the app's page would answer it.
+	mux.HandleFunc("/api/", notFound)
+	mux.HandleFunc("/auth/", notFound)
+	if d.Web != nil {
+		mux.Handle("/", d.Web) // all methods, so that "/api/" and "/auth/" below are the more specific patterns
+	}
+
+	// Innermost first. Instrument must wrap the mux with nothing in between that copies the request,
+	// or it cannot see which route matched.
+	var h http.Handler = mux
+	if d.Limiter != nil {
+		limited := d.Limiter.Middleware(func(r *http.Request) string { return ClientIP(r, d.TrustedProxies) }, "/healthz", "/readyz", "/metrics")(mux)
+		h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if d.Web != nil && d.Web.Serves(r) {
+				mux.ServeHTTP(w, r) // the app's own files do not use up the allowance of the API
+				return
+			}
+			limited.ServeHTTP(w, r)
+		})
+	}
+	h = Instrument(d.Telemetry.Registry)(h)
+	h = AccessLog(d.Log)(h)
+	h = Recover(d.Log)(h)
+	h = SecurityHeaders(d.HSTS)(h)
+	h = WithRequestID(h)
+	return otelhttp.NewHandler(h, "http", otelhttp.WithTracerProvider(d.Telemetry.Provider))
+}

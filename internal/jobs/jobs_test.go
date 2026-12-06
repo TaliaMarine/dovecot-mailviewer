@@ -1,0 +1,137 @@
+package jobs
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river/rivertype"
+
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/store"
+)
+
+func testPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	url := os.Getenv("FRK_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("FRK_TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	if err := store.Migrate(ctx, url); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := store.Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+func roles(rs ...string) func(string) bool {
+	return func(r string) bool {
+		for _, x := range rs {
+			if x == r {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
+
+func TestWorkerRunsAnEnqueuedJob(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	c, err := NewClient(pool, Options{Log: quiet, Roles: roles("worker")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Stop(context.Background()) })
+
+	res, err := c.Insert(ctx, HeartbeatArgs{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		j, err := c.JobGet(ctx, res.Job.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if j.State == rivertype.JobStateCompleted {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("job still %s after 10s", j.State)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func TestAPIOnlyInstanceEnqueuesButNeverRuns(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	api, err := NewClient(pool, Options{Log: quiet, Roles: roles("api")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := api.Start(ctx); err == nil {
+		_ = api.Stop(context.Background())
+		t.Fatal("an API-only client has no queues and must refuse to start")
+	}
+	res, err := api.Insert(ctx, HeartbeatArgs{}, nil)
+	if err != nil {
+		t.Fatalf("an API-only instance must still be able to enqueue: %v", err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	j, _ := api.JobGet(ctx, res.Job.ID)
+	if j.State != rivertype.JobStateAvailable {
+		t.Fatalf("job is %s, but nothing should have run it yet", j.State)
+	}
+	// A worker instance then picks it up.
+	w, _ := NewClient(pool, Options{Log: quiet, Roles: roles("worker")})
+	if err := w.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = w.Stop(context.Background()) })
+	for i := 0; i < 200; i++ {
+		if j, _ = w.JobGet(ctx, res.Job.ID); j.State == rivertype.JobStateCompleted {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("worker never completed the job: %s", j.State)
+}
+
+func TestSchedulerEnqueuesPeriodicHeartbeats(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	c, err := NewClient(pool, Options{Log: quiet, Roles: roles("worker", "scheduler"), HeartbeatEvery: 200 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before int
+	_ = pool.QueryRow(ctx, "SELECT count(*) FROM river_job WHERE kind='heartbeat'").Scan(&before)
+	if err := c.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Stop(context.Background()) })
+	for i := 0; i < 100; i++ {
+		var n int
+		_ = pool.QueryRow(ctx, "SELECT count(*) FROM river_job WHERE kind='heartbeat'").Scan(&n)
+		if n >= before+2 {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatal("the scheduler role did not enqueue periodic heartbeats")
+}

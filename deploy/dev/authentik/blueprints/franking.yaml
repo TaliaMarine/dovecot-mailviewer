@@ -1,0 +1,104 @@
+# Dev identities and the Franking OIDC client (02 §1, §2). Applied by the Authentik worker on start.
+# Passwords come from deploy/dev/.env. This file holds no secrets.
+version: 1
+metadata:
+  name: Franking dev stack
+  labels:
+    blueprints.goauthentik.io/description: |
+      Test users alice, bob and carol, the mail-users and mail-admins groups, and the Franking OIDC provider.
+context: {}
+entries:
+  - model: authentik_core.group
+    state: present
+    id: group-mail-users
+    identifiers:
+      name: mail-users
+  - model: authentik_core.group
+    state: present
+    id: group-mail-admins
+    identifiers:
+      name: mail-admins
+
+  # alice: a regular user. bob: an admin. carol: no Franking group, so she gets the deny page.
+  - model: authentik_core.user
+    state: present
+    identifiers:
+      username: alice
+    attrs:
+      name: Alice Example
+      email: alice@franking.test
+      is_active: true
+      password: !Env [DEV_LOGIN_ALICE, null]
+      groups:
+        - !KeyOf group-mail-users
+  - model: authentik_core.user
+    state: present
+    identifiers:
+      username: bob
+    attrs:
+      name: Bob Example
+      email: bob@franking.test
+      is_active: true
+      password: !Env [DEV_LOGIN_BOB, null]
+      groups:
+        - !KeyOf group-mail-admins
+  - model: authentik_core.user
+    state: present
+    identifiers:
+      username: carol
+    attrs:
+      name: Carol Example
+      email: carol@franking.test
+      is_active: true
+      password: !Env [DEV_LOGIN_CAROL, null]
+      groups: []
+
+  # Confidential client, PKCE on the app side (02 §1). The "profile" scope carries the groups claim.
+  - model: authentik_providers_oauth2.oauth2provider
+    state: present
+    id: provider-franking
+    identifiers:
+      name: franking
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      # Ends the Authentik session as well: on a shared computer "sign out" must mean signed out, and the deny page needs it
+      # to offer "use a different account". The "provider" variant only shows a message and leaves the SSO session open.
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-invalidation-flow]]
+      client_type: confidential
+      client_id: franking-dev
+      client_secret: !Env [FRANKING_OIDC_CLIENT_SECRET, null]
+      redirect_uris:
+        - matching_mode: strict
+          url: http://localhost:8080/auth/callback
+          redirect_uri_type: authorization
+        - matching_mode: strict
+          url: http://localhost:5173/auth/callback
+          redirect_uri_type: authorization
+        - matching_mode: strict
+          url: http://localhost:8080/
+          redirect_uri_type: logout
+        - matching_mode: strict
+          url: http://localhost:5173/
+          redirect_uri_type: logout
+      # Signing out of Authentik (or an admin ending the session) tells the app, which ends its own session
+      # (OpenID Back-Channel Logout). The Authentik worker runs in a container, so it reaches the app on the host,
+      # at an address that depends on the Docker runtime: setup.sh puts the right one in .env.
+      logout_method: backchannel
+      logout_uri: !Env [FRK_BACKCHANNEL_URL, "http://host.docker.internal:8080/auth/backchannel-logout"]
+      grant_types:
+        - authorization_code
+        - refresh_token
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-email]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-offline_access]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+  - model: authentik_core.application
+    state: present
+    identifiers:
+      slug: franking
+    attrs:
+      name: Franking
+      provider: !KeyOf provider-franking
+      meta_launch_url: http://localhost:8080/

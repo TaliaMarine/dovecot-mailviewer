@@ -1,0 +1,23 @@
+# What the image build may see. Everything not named here is sent to the builder, so the dev secrets, the git history,
+# editor settings, local builds and dependency folders are all kept out.
+*
+!go.mod
+!go.sum
+!cmd/
+!internal/
+!web/package.json
+!web/pnpm-lock.yaml
+!web/
+# Inside the allowed directories:
+web/node_modules
+web/dist
+web/test-results
+web/playwright-report
+internal/webui/dist/*
+!internal/webui/dist/.gitkeep
+**/*_test.go
+**/.env
+**/.env.*
+**/master.key
+**/*.pem
+**/*.key

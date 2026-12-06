@@ -1,0 +1,184 @@
+# https://taskfile.dev — stands in for CI until the GitHub Actions phase (P10).
+version: "3"
+
+vars:
+  TEST_DB_URL: postgres://postgres:pw@localhost:55432/frk?sslmode=disable
+
+tasks:
+  gen:
+    desc: Regenerate sqlc code, api/openapi.yaml from the Go handlers, then the TypeScript client
+    cmds:
+      - go tool sqlc generate
+      - mkdir -p api
+      - go run ./cmd/frk openapi > api/openapi.yaml
+      - pnpm --dir web gen:api
+
+  web:install:
+    desc: Install frontend dependencies
+    cmds:
+      - pnpm --dir web install --frozen-lockfile
+
+  web:dev:
+    desc: Run the frontend on http://localhost:5173 with real sign-in. Needs `task dev` (the backend) and the dev stack.
+    cmds:
+      - pnpm --dir web dev
+
+  web:demo:
+    desc: Run the frontend on http://localhost:5174 with generated sample mail and no sign-in. Needs nothing else.
+    cmds:
+      - pnpm --dir web dev:demo
+
+  web:test:
+    desc: Frontend unit tests, type check, lint
+    cmds:
+      - pnpm --dir web typecheck
+      - pnpm --dir web lint
+      - pnpm --dir web test
+
+  e2e:
+    desc: Playwright tests of the UI in demo mode (no backend), including axe accessibility checks
+    cmds:
+      - pnpm --dir web e2e
+
+  e2e:stack:
+    desc: Playwright against the real dev stack - backend, Authentik's login page and the SPA (starts what it needs)
+    deps: ["dev:up"]
+    cmds:
+      - pnpm --dir web e2e:stack
+
+  build:
+    desc: Build bin/frk with the web app built in (one file, nothing to read from disk at run time)
+    vars:
+      VERSION:
+        sh: git describe --tags --always --dirty 2>/dev/null || echo dev
+      COMMIT:
+        sh: git rev-parse --short HEAD 2>/dev/null || echo ""
+    cmds:
+      - pnpm --dir web build
+      - find internal/webui/dist -mindepth 1 ! -name .gitkeep -delete
+      - cp -R web/dist/. internal/webui/dist/
+      - go build -trimpath -ldflags "-s -w -X main.version={{.VERSION}} -X main.commit={{.COMMIT}}" -o bin/frk ./cmd/frk
+
+  image:
+    desc: Build the container image (franking:dev) - the server with the web app inside, distroless, non-root
+    vars:
+      VERSION:
+        sh: git describe --tags --always --dirty 2>/dev/null || echo dev
+      COMMIT:
+        sh: git rev-parse --short HEAD 2>/dev/null || echo ""
+    cmds:
+      - docker build -f deploy/Dockerfile -t franking:dev --build-arg VERSION={{.VERSION}} --build-arg COMMIT={{.COMMIT}} .
+
+  image:check:
+    desc: Run the image the way production does (read-only, no capabilities, secrets as files) and prove it is healthy, quiet, clean and stops on SIGTERM
+    deps: ["db:up", "image"]
+    cmds:
+      - deploy/image-check.sh
+
+  e2e:embedded:
+    desc: The real-stack browser tests against bin/frk, which serves the built-in web app (the production page policy, static files, compression)
+    deps: ["dev:up", "build"]
+    cmds:
+      - deploy/dev/e2e-embedded.sh
+
+  guard:
+    desc: The read-only guard - fails if any code could change a mailbox (04 section 7) or if a message frame could run scripts
+    cmds:
+      - go test -count=1 -run 'ReadOnly|OnlyTheReadPackage|NeverImportsTheSeeder|GuardCatches' ./internal/imap
+      - pnpm --dir web exec vitest run src/safety.test.ts src/mail/frame.test.ts
+
+  lint:
+    desc: Static checks, and the read-only guard
+    deps: ["guard"]
+    cmds:
+      - gofmt -l -e cmd internal | tee /dev/stderr | { ! read; }
+      - go vet ./...
+
+  test:
+    desc: Go tests. The integration tests use the dev stack (Postgres, Dovecot) and skip themselves if it is not up or not seeded (task seed).
+    deps: ["db:up"]
+    env:
+      FRK_TEST_DATABASE_URL: "{{.TEST_DB_URL}}"
+    cmds:
+      - go test -count=1 ./...
+
+  dev:setup:
+    desc: Create the gitignored dev secrets, TLS certificate and Dovecot passwd file (idempotent)
+    cmds:
+      - deploy/dev/setup.sh
+
+  dev:up:
+    desc: Start the whole dev stack (Postgres, Dovecot, Authentik, Chromium) and wait until it is ready
+    deps: ["dev:setup"]
+    cmds:
+      - docker compose -f deploy/dev/compose.yaml up -d --wait
+      - deploy/dev/post-up.sh
+
+  dev:down:
+    desc: Stop the dev stack and keep its data
+    cmds:
+      - docker compose -f deploy/dev/compose.yaml down
+
+  dev:reset:
+    desc: Stop the dev stack and delete ALL its data (mail, databases). Secrets in deploy/dev/.env are kept.
+    prompt: This deletes every dev mailbox and database. Continue?
+    cmds:
+      - docker compose -f deploy/dev/compose.yaml down -v
+
+  dev:check:
+    desc: Verify sign-in (OIDC + PKCE for alice, bob, carol) and IMAPS login against the running stack
+    cmds:
+      - python3 -I deploy/dev/check.py
+
+  seed:
+    desc: Load the synthetic mailboxes into Dovecot (alice 10,000, bob 300), then verify them
+    deps: ["dev:up"]
+    cmds:
+      - sh -c 'set -a; . deploy/dev/.env; set +a; go run ./cmd/frk seed'
+      - python3 -I deploy/dev/check.py --seeded
+
+  db:up:
+    desc: Start the dev/test Postgres 18 + pgvector on :55432
+    deps: ["dev:setup"]
+    cmds:
+      - docker compose -f deploy/dev/compose.yaml up -d --wait postgres
+
+  db:down:
+    desc: Stop the dev/test Postgres
+    cmds:
+      - docker compose -f deploy/dev/compose.yaml stop postgres
+
+  migrate:
+    desc: Apply migrations to the dev database
+    deps: ["db:up"]
+    env:
+      FRK_DATABASE_URL: "{{.TEST_DB_URL}}"
+    cmds:
+      - go run ./cmd/frk migrate
+
+  dev:
+    desc: Run the server against the dev stack, signing in through Authentik. Reach it at http://localhost:5173 via `task web:dev`.
+    deps: [migrate]
+    cmds:
+      - sh -c '. deploy/dev/env.sh && go run ./cmd/frk serve'
+
+  drill:restore:
+    desc: Restore drill - dump the dev database, restore it fresh, prove the data matches, the master key opens every secret, and the app starts on it
+    deps: ["db:up"]
+    cmds:
+      - deploy/dev/drill-restore.sh
+
+  drill:keys:
+    desc: Key rotation drill - the real procedure (new key + old key as previous, rotate, remove the old) on a throwaway database
+    deps: ["db:up"]
+    env:
+      FRK_TEST_DATABASE_URL: "{{.TEST_DB_URL}}"
+    cmds:
+      - go test -count=1 -run 'TestKeyRotationAsAnOperatorRunsIt' -v ./cmd/frk
+      - go test -count=1 -v ./internal/keyrotate
+
+  app:check:
+    desc: Start the app, sign alice, bob and carol in through the real Authentik, exercise refresh, group removal and logout
+    deps: ["dev:up"]
+    cmds:
+      - deploy/dev/check-app.sh

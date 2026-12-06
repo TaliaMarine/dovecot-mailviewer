@@ -1,0 +1,68 @@
+@import '@fontsource-variable/atkinson-hyperlegible-next/wght.css';
+@import '@fontsource/atkinson-hyperlegible-mono/400.css';
+
+/* Unlayered, so these beat Vuetify's cascade layers by design (12 §2). Colours only via --frk-* tokens. */
+:root {
+  --frk-font: 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
+  --frk-mono: 'Atkinson Hyperlegible Mono', ui-monospace, monospace;
+  --frk-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --frk-radius-mark: 2px;
+  --frk-radius-control: 6px;
+  --frk-radius-float: 10px;
+  accent-color: var(--frk-registered);
+  caret-color: var(--frk-registered);
+  scrollbar-color: color-mix(in srgb, var(--frk-ink) 28%, transparent) transparent;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--frk-paper);
+  color: var(--frk-ink);
+  font-family: var(--frk-font);
+  font-size: 14px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+}
+
+.v-application {
+  font-family: var(--frk-font);
+}
+
+::selection {
+  background: color-mix(in srgb, var(--frk-registered) 28%, transparent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--frk-registered);
+  outline-offset: 2px;
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+h1, h2, h3 {
+  text-wrap: balance;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 1ms !important;
+    animation-duration: 1ms !important;
+  }
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

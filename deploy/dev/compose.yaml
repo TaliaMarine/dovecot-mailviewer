@@ -1,0 +1,95 @@
+# Dev stack for Franking. Run deploy/dev/setup.sh once first (it writes .env, certs and the Dovecot passwd file).
+# Only the dev Postgres is published with a fixed port. Everything else binds to 127.0.0.1 only.
+# llama.cpp is never part of compose (G-20). It runs on the M1 Pro, outside the stack.
+name: frk-dev
+
+x-authentik-env: &authentik-env
+  AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?run deploy/dev/setup.sh first}
+  AUTHENTIK_POSTGRESQL__HOST: postgres
+  AUTHENTIK_POSTGRESQL__NAME: authentik
+  AUTHENTIK_POSTGRESQL__USER: postgres
+  AUTHENTIK_POSTGRESQL__PASSWORD: pw
+  AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD}
+  AUTHENTIK_BOOTSTRAP_TOKEN: ${AUTHENTIK_BOOTSTRAP_TOKEN}
+  AUTHENTIK_BOOTSTRAP_EMAIL: admin@franking.test
+  AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+  AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+  AUTHENTIK_DISABLE_STARTUP_ANALYTICS: "true"
+  FRANKING_OIDC_CLIENT_SECRET: ${FRANKING_OIDC_CLIENT_SECRET}
+  FRK_BACKCHANNEL_URL: ${FRK_BACKCHANNEL_URL:-http://host.docker.internal:8080/auth/backchannel-logout}
+  DEV_LOGIN_ALICE: ${DEV_LOGIN_ALICE}
+  DEV_LOGIN_BOB: ${DEV_LOGIN_BOB}
+  DEV_LOGIN_CAROL: ${DEV_LOGIN_CAROL}
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg18
+    environment:
+      POSTGRES_PASSWORD: pw
+      POSTGRES_DB: frk
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d frk"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # A new named volume is root-owned, and Dovecot's vmail user (uid 1000) cannot create mailboxes in it.
+  dovecot-init:
+    image: dovecot/dovecot:2.4.5-root
+    user: "0"
+    entrypoint: ["sh", "-c", "chown 1000:1000 /srv/vmail"]
+    volumes:
+      - dovecot-mail:/srv/vmail
+
+  dovecot:
+    image: dovecot/dovecot:2.4.5-root
+    depends_on:
+      dovecot-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./dovecot/dovecot.conf:/etc/dovecot/dovecot.conf:ro
+      - ./dovecot/passwd:/etc/dovecot/passwd:ro
+      - ./certs:/etc/dovecot/ssl:ro
+      - dovecot-mail:/srv/vmail
+    ports:
+      - "127.0.0.1:1993:993" # IMAPS, what the app connects to (02 §3)
+      - "127.0.0.1:2424:24"  # LMTP, used only by `frk seed`
+
+  authentik-server:
+    image: ghcr.io/goauthentik/server:2026.8.6
+    command: server
+    environment: *authentik-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:9000:9000"
+
+  authentik-worker:
+    image: ghcr.io/goauthentik/server:2026.8.6
+    command: worker
+    environment: *authentik-env
+    # Back-channel logout makes this container call the app running on the host. FRK_BACKCHANNEL_URL says where
+    # (setup.sh detects the runtime). On a native Linux engine, host.docker.internal needs:
+    #   extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - ./authentik/blueprints:/blueprints/franking:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Headless Chromium for PDF rendering (01 §3). The renderer itself disables JavaScript and the
+  # network per job. This service is not reachable from the internet.
+  chromium:
+    image: chromedp/headless-shell:158.0.8127.37
+    ports:
+      - "127.0.0.1:9222:9222"
+
+volumes:
+  pgdata:
+  dovecot-mail:

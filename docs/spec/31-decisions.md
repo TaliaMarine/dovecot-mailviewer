@@ -1,0 +1,158 @@
+# 31 — Decisions log
+
+Answers from the grill session, in order. This file is authoritative: where a chapter differs, the decision here wins. Each row names the chapters that were updated, or that still need updating.
+
+## Decisions
+
+| Ref | Question | Decision | Spec status |
+|---|---|---|---|
+| G-02 | Compose and send mail? | Never. Viewer only. Reply and forward hand off to the user's mail client via `mailto:` with `In-Reply-To`. | applied (00) |
+| G-03 | How far may the app change IMAP? | Read-only forever. No flags, keywords, moves, archive, delete or expunge. Tags, cases and rules live in the app. | applied (00, 01, 04 §7, 06, 07, 10, 12, 20) |
+| G-03a | What does 'unread' mean? | App-only read state per user (`read_state`). The server's `\Seen` is never changed. | applied (03, 05, 20) |
+| G-04 | Persona priority | Archivist first (search, facets, lenses, reading), then analyst, then investigator. | applied (00) |
+| G-05 | Scale | Max 5 users. Mailboxes expected to grow past 1M messages. | applied (00, 03) |
+| G-05a | Per-mailbox ceiling | Design for 5M messages in one mailbox. | applied (03 §2, 00 §5) |
+| G-06 | IdP and group claim | Authentik. `groups` claim. | applied (01, 02, 10, 20) |
+| G-07 | Dovecot credentials | Authentik signs the user into the app. The user enters their own Dovecot login and IMAP password in the app. No OAUTHBEARER, no master user in v1. | applied (02 rewritten, 20 P1) |
+| G-07a | Password storage | Stored encrypted (AES-256-GCM, per-user key), so background sync and AI run offline. Changed password stops sync and prompts re-entry. | applied (02 §4, 03, 14) |
+| G-07b | Dovecot version | 2.4.x. Passdb backend still open. | open (see Open items) |
+| G-08 | Admin implies user | Yes. Admins also get own-mail features, and see only their own mailbox. | applied (02) |
+| G-09 | Admin reads mail | Never. No break-glass feature. | applied (02, 11, 14, 20 P8) |
+| G-10 | Dovecot admin scope | Operational only: who, kick, quota read, FTS rescan and index, force-resync. No account, password or quota writes. | applied (11) |
+| G-11 | Shared folders | Shown live from IMAP. Not indexed, searched or classified in v1. | applied (00) |
+| G-12 | Encryption at rest | Disk and volume encryption only (encrypted volumes and backups). Application-level encryption only for the stored password and secrets. Bodies and vectors stay plaintext for search. | applied (14) |
+| G-14 | QRESYNC | CONDSTORE and ESEARCH now. QRESYNC later, behind the same `Reconciler` interface, once the upstream client supports it. | applied (04 §2) |
+| G-13 | Raw cache | Fetch raw source on demand, with a size-capped LRU of about 2 GB. Text, metadata and vectors always stored. | applied (03) |
+| G-16 | Postgres | CloudNativePG operator in the cluster, with automatic backups to object storage. PG 18 with pgvector and ltree. PG 19 is a P9 certification item. | applied (01, 14, 20) |
+| G-17 | Deleted on server | Tombstone: metadata and hash kept, body and attachments dropped, marked 'removed from server'. Cases and notes stay intact. | applied (03 §3, 20 P2) |
+| G-18 | Attachment text | Text extraction for PDF, DOCX, XLSX and text, plus OCR (tesseract) for scans, in a sandboxed job. | applied (01, 04, 14, 20 P2) |
+| G-19 | Folders teach AI | Yes, as a one-click offer in P6. Never automatic. | applied (07 §7, 20 P6) |
+| G-20 | AI hardware | llama.cpp runs outside the app, on an M1 Pro MacBook with 32 GB unified memory. Expected to be slow. | applied (01, 07, 20 P5) |
+| G-20a | First AI capability | AI categories and reports first. | applied (20 P5 and P6) |
+| G-20b | Classification trigger | Per report scope only. The estimated count and time are shown before the run starts. | applied (07, 08, 20 P6) |
+| G-22 | Embed window | Everything: the whole archive. | applied (03 §2, 07 §4) |
+| G-22a | Backfill strategy | Whole-archive backfill runs in a night window, accepted as weeks long. New mail is embedded first. | applied (07 §3, 20 P5) |
+| G-26 | LLM backends | llama.cpp only, for now. The provider interface stays, so an OpenAI-compatible server can be added later. Cloud APIs are not supported. | applied (07 §2) |
+| G-27 | Chat agent | Yes, later: a built-in assistant in P11, after P9. | applied (00, 20 P11) |
+| G-28 | Team analytics | Personal only. Reports cover only the signed-in user's own mail. Sharing a report means sharing its aggregate numbers, with no messages or names. No cross-user queries. | applied (08 §9) |
+| G-29 | Currency | No conversion. Totals and charts are summed per currency. | pending (08) |
+| G-31 | PDF/A | Standard PDF now. PDF/A-2b is an option in P9 if an archive use case appears. | applied (09 §2, 20 P9) |
+| G-32 | Full-mailbox export | Not in one click. Exports are always scoped to a search, lens, case or selection. | applied (09) |
+| G-33 | Chain of custody | Nice to have. Signed manifest and `verify-export` in P9. | applied (09 §4, 20 P9) |
+| G-34 | MCP reachability | Internal network and VPN only, with personal access tokens. OAuth resource-server mode stays in P8. | applied (10, 20) |
+| G-35 | MCP writes | Opt-in `organize:write` scope, never pre-ticked. No mailbox-write scope exists. | applied (10, 20 P4) |
+| G-36 | Design direction | Use the 'sorting room' direction. Clickable prototype of the main screen before P1. | applied (12 §1, 20 P0) |
+| G-38 | Offline | No. Online only. | applied (12 §9, 20 P9) |
+| G-39 | Mobile | Reading and search work well on a phone. Reports, taxonomy editing and admin are desktop-first. | no change needed (12 §3.4) |
+| G-41 | Labs components | Use Vuetify labs components (command palette, heatmap) behind our own wrappers. An API break changes one file. | applied (01 §3, 12 §2) |
+| G-40 | Keyboard scheme | Gmail-style, rebindable. | applied (12 §6) |
+| G-40a | Write keys | Remove archive, trash, flag and move keys. Add `m` for app-only read state. | applied (12 §6) |
+| G-42 | API style | Code-first with Huma. Spec generated from Go, TypeScript client generated from the spec. | applied (01 §3) |
+| G-43 | Licence | AGPL-3.0. | applied (00) |
+| G-44 | Team and time | One person, part-time. v1 cut line after P4. | applied (20 header) |
+| G-45 | Deployment target | Kubernetes cluster. Helm chart deferred to P10. Cluster-ready from P0. | applied (01 §4, 20 P0) |
+| G-45a | Dependency placement | Dovecot, Authentik and Postgres all run inside the cluster. | applied (01 §4) |
+| G-01 | Name | **Franking**. Binary `frk`, token prefix `frk_pat_`, cookie `__Host-frk_session`. Avoid 'Pigeonhole' (Dovecot's Sieve plugin is named that). Trademark check still to do. | applied (everywhere) |
+| P-1 | Signature feature | Timeline scrubber gets the polish budget. It needs no AI, so it ships regardless of AI timing. | applied (20 P2) |
+| P-2 | Pre-mortem | The most likely failure is search not being good enough. | applied (05 §8, 00 §5) |
+| P-2a | Search bar | Wanted message in the top 10 results, within 3 seconds, across a written question set. Gate before P3. | applied (05 §8, 20 P2) |
+| P-3 | Cleanup suggestions | No. The app stays a viewer. | applied (00 §3) |
+| P-4 | Time travel | Not in v1. Current state only. | recorded (no change) |
+| ISO-1 | Isolation level | **Separate database per user**, one app process, one CloudNativePG cluster. RLS stays as a second layer inside each database. | applied (01, 02 §6, 14 §4). The same schema is applied to every user database (03 §2). |
+| P-5 | Collaborative cases | Never. Cases belong to one user. | recorded (no change) |
+| P-6 | Inverse inbox / 'what changed' home | **Rejected.** The app is a search and analytics viewer, not a 'what's new' feed. Landing page is not a digest. | applied (06 §6) |
+| SRC-a | Archive import | Archives are loaded into Dovecot by an operator outside the app (for example `doveadm save`, LMTP or imapsync), and the app reads them like any mailbox. **No import feature in the app.** IMAP remains the only source of mail. | applied (00 §3) |
+
+## Superseded earlier answers
+- G-07 default 'oauthbearer' (grill text) → superseded by G-07.
+- G-05 default '200 users × 1M' → superseded by G-05 and G-05a.
+- G-37 languages (EN, FR, NL, DE) → superseded: English only.
+- G-23, G-24, G-25 are effectively moot under English-only and read-only IMAP. Not asked.
+
+## Spec changes still pending
+None. P-6 (06 §6), SRC-a (00 §3) and IGN-3/IGN-5 (06 §8) are applied. G-29 is covered by the per-currency measure in 08 §2. "New since last view" stays a lens feature (05 §6).
+
+## Open items (not yet decided)
+- ~~Authentik back-channel logout support~~ **Resolved:** Authentik 2026.8.6 supports it (02 §1).
+- **Trademark and domain check for "Franking"**: before anything is published (G-01).
+- **Search question set** (P-2a): the user writes 30 to 50 real questions. Needed before P2 closes.
+- **M1 Pro benchmark** (G-20, G-22a): before P5.
+- **Embedding and chat models**: chosen by the eval harness after the benchmark (G-21). The model name "qwen3.8" that was mentioned could not be verified, so it stays out of the spec.
+- **Grill list:** all questions answered, except G-21 (model choice), which waits for the M1 Pro benchmark. The three provocations P-4 to P-6 are answered too.
+
+## Added in this round (ignore and isolation)
+
+| Ref | Requirement | Spec status |
+|---|---|---|
+| IGN | Ignore: per message, per thread (mute), per query rule (live), with exceptions that restore single messages. Hidden everywhere (search, categories, analytics, AI, MCP, exports by default), never silent (visible count), findable in an Ignored view, reversible. | drafted (06 §8, 03 §7, 05 §9, 20 P2). Defaults pending the questions below. |
+| ISO | Each user is strictly their own, like two separate apps that don't know each other. Includes: no shared caches with content-derived keys, llama.cpp prompt-cache reuse disabled for user content, admins see no content, and a two-user property test. | drafted (02 §8). Isolation level (logical vs one deployment per user) pending. |
+| ISO-1 | Isolation level | **Separate database per user**, one app process. Each user has their own Postgres database and credentials. Deleting a user drops their database. Shared infrastructure only (app code, database server, llama.cpp process). | applied in principle (02 §8). Chapters 03 and 14 still need the per-user database layout. |
+
+## Resolved in this round
+- **G-07b (passdb):** `passwd-file`, managed by the existing `dovecot-usermanager` repo (a Secret mounted as a directory, `{SHA512-CRYPT}` hashes, Authentik OIDC, same cluster). Applied in 01, 02 §9, 11, 20 P0. dovecot-usermanager also shows that Authentik includes the `groups` claim with the `profile` scope, which resolves the groups-claim open item.
+- **ACC-1 (resolved):** whoever can reset a Dovecot password can read that mailbox over IMAP. The usermanager admin group can therefore read all mail, which conflicts with G-09. Franking can only make it visible (stored password stops working, Dovecot login log). **Resolved:** admins may reset passwords. The app has no feature for reading another user's mail (G-09 restated). Password-based access stays a documented, accepted capability of the usermanager admins.
+- **ACC-1 answer:** admins may reset Dovecot passwords freely. **Conflict:** this means an admin can read any user's mail over IMAP, which contradicts G-09 ("admins never read mail"). The spec's statements that admins never read mail (00 §2, 02 §2, 02 §9, 11) stay marked as conflicting until the next question is answered.
+- **G-09 restated (answer to the conflict):** "Admins do not read email directly. The app has no feature to read another user's mail. Admins control passwords, so they can reach a mailbox outside the app; that's accepted." Applied in 00, 02 §2 and §9, 11.
+
+## Ignore decisions (IGN)
+| Ref | Question | Decision | Spec status |
+|---|---|---|---|
+| IGN-1 | Where is ignored mail hidden? | Everywhere: search, categories, analytics, AI, MCP and exports. It appears only in the Ignored view. | 06 §8 already says so (applied) |
+| IGN-2 | Delete derived data on ignore? | No. Hide and keep derived data, so restore is instant and nothing is reprocessed. | 06 §8 and 03 §7 already say so (applied) |
+| IGN-3 | Rule scope and confirmation | Rules show a preview (match count and sample subjects), then the user confirms. The confirmed rule applies to history and to new mail. | to add to 06 §8 |
+| IGN-4 | Hidden-count visibility | Notice only in the Ignored view. No notice in normal search or lists. Trade-off recorded: a hidden item can be missed. Mitigation: the Ignored view is searchable. Revisit if it causes missed mail. Applied in 06 §8 (this replaces the earlier "never silent" draft). | applied (06 §8) |
+| IGN-5 | Deleting a rule | Restores what the rule hid, except messages ignored by hand or restored as exceptions. Applied in 06 §8 (to add). | pending (06 §8 wording) |
+
+## Dev stack (P0)
+
+Decisions made while building `deploy/dev`. They are choices of tooling, not product decisions.
+
+| Ref | Decision | Why |
+|---|---|---|
+| DEV-1 | Images are pinned: `dovecot/dovecot:2.4.5-root`, `ghcr.io/goauthentik/server:2026.8.6`, `chromedp/headless-shell:158.0.8127.37`, `pgvector/pgvector:pg18`. | Authentik 2026.11.0 was two days old, so the newest release at least two weeks old was used. Bump deliberately, then rerun `task dev:check`. |
+| DEV-2 | The seeder loads with IMAP `APPEND` and the original date, not LMTP. | LMTP stamps delivery time. See 20, P0. |
+| DEV-3 | Dovecot logins are full addresses, `alice@franking.test`, as dovecot-usermanager writes them. Passwords are generated per checkout into `deploy/dev/.env` (gitignored), never committed. | Matches production naming without sharing secrets. |
+| DEV-4 | In dev the app must reach Authentik as `http://localhost:9000`, not `127.0.0.1`. | Authentik derives the issuer from the request host, so a mismatch fails ID token validation. |
+| DEV-5 | The Authentik `profile` scope carries the `groups` claim. Verified: alice gets `["mail-users"]`, bob `["mail-admins"]`, carol `[]`. | Confirms the role mapping in 02 §2 with the real IdP. |
+| DEV-6 | Authentik 2026.8.6 runs without Redis. | PostgreSQL is its only dependency, which keeps the dev stack to one database server. |
+| DEV-7 | The dev Chromium container is not network-isolated. | The PDF renderer disables JavaScript and the network per job (01 §3). That is tested in P3, not here. |
+| DEV-8 | The Authentik provider's invalidation flow is `default-invalidation-flow`, so signing out of Franking also ends the Authentik session. | `default-provider-invalidation-flow` only shows "you've logged out of the app" and leaves the SSO session open, so the next visit signs you straight back in. On a shared computer, "sign out" must mean signed out, and the deny page needs it for "use a different account". Anyone who prefers app-only logout can switch the flow. It also logs the person out of other apps on the same Authentik, such as dovecot-usermanager. |
+| DEV-9 | The end-to-end sign-in suite types into Authentik's login page and clicks its submit button, rather than filling fields and pressing Enter. | Its fields are web components that only register typed input, and `fill` followed by Enter submits before the component has seen the value. |
+
+## Sign-in and sessions (P1, auth slice)
+
+| Ref | Decision | Why |
+|---|---|---|
+| AUTH-1 | Identity (`users`, `user_secrets`, `sessions`, `audit_log`) and River live in the control database. Mail and everything derived from it go in per-user databases (ISO-1), which come with the mail data in P2. | A user must exist before there is a mailbox to put in a database of their own. |
+| AUTH-2 | Sign-in state is a sealed cookie, not server state. | Any replica can finish a sign-in, and nothing needs cleaning up. |
+| AUTH-3 | Groups are re-read from the IdP with the refresh token every 15 minutes. An outage is tolerated for an hour past due, then the session ends. A 4xx from the IdP ends it at once. | Removal from a group must take effect without waiting for the 7-day absolute timeout, and a short IdP outage must not sign everyone out. |
+| AUTH-4 | Back-channel logout (`POST /auth/backchannel-logout`) is tested against a fake IdP and against the real Authentik: ending a user's Authentik session ends their app session. Authentik's logout token carries `sid` (the same hash as in the ID token) and `sub`, and its `typ` is `logout+jwt`. | Authentik's worker, in a container, must reach the app on the host. Docker Desktop provides `host.docker.internal`; Lima-based runtimes (Rancher Desktop, Colima) do not and use `192.168.5.2`. `setup.sh` detects it into `FRK_BACKCHANNEL_URL`. In a cluster the URL is the app's service address. |
+| AUTH-5 | The migration takes a Postgres advisory lock. | Two replicas starting together collided on `CREATE EXTENSION` and on River's schema. Tested with eight concurrent migrations on fresh databases. |
+| AUTH-6 | Rate limits: 20 requests/s per address overall, and a stricter limit on `/auth/*`. Both are configurable. Probes and `/metrics` are exempt. `X-Forwarded-For` is believed only from `FRK_TRUSTED_PROXIES`. | Blunts password guessing against the IdP redirect and runaway scripts, without letting a client choose its own identity. |
+
+## Mail read path (P1)
+
+| Ref | Decision | Why |
+|---|---|---|
+| MAIL-1 | The app reads through one package, `internal/imap`, and a source-level guard keeps it read-only (04 §7). The dev seeder is the only other user of the IMAP client and is unreachable from the server. | G-03: the app never changes mail on the server. |
+| MAIL-2 | Only a refusal about the credentials is a "wrong password". Other login refusals (connection limit, server busy) are `503 mailbox-server-busy`, with the server's text, and mark nothing. | Found by a test: the first version treated Dovecot's `NO [LIMIT] Maximum number of connections` as a wrong password, which would have locked a user out of a working mailbox. |
+| MAIL-3 | Dovecot must not auto-create folders (`mailbox_auto`). Found when a test that asked for a folder that does not exist found it created. The dev config no longer sets it. | A read-only client cannot be read-only against a server that writes when asked to look. |
+| MAIL-4 | Validation errors never carry input (`huma.NewError` is wrapped). | Huma echoes the offending value, and a stray extra field echoed the whole body, password included. |
+| MAIL-5 | The list is SORT (REVERSE ARRIVAL) with UIDs cached for 30 s per user, folder and state; the cursor carries UIDVALIDITY, the last UID and the position. First page of a 10,000-message account: 15 ms at p95 even uncached, against the 1.5 s bar. | Spec 20, P1 acceptance. |
+| MAIL-6 | Messages are parsed with go-message (charsets: ISO-8859-x, Windows-125x, Shift_JIS, GBK tested) and sanitised with bluemonday 1.0.27 plus a second pass that re-validates every `style` attribute on the text actually emitted. Remote images are blocked and counted; see MAIL-10 for how a reader may allow them. | bluemonday hands its value handler a normalised copy of CSS (escapes removed) but emits the original: a fuzz run found `color:\28` getting through. |
+| MAIL-7 | The message frame (sandbox without `allow-scripts`, CSP with `script-src 'none'`, link handling) lives in one module (`web/src/mail/frame.ts`), and a test requires every `<iframe>` to bind its sandbox constant. | The prototype reader and the live reader must not drift. |
+| MAIL-8 | Read state is still the server's `\Seen`, unchanged. The app-only read state (G-03a) needs the per-user database and comes with P2. | Honest: the unread dot is the mail server's, and the sidebar says so. |
+| MAIL-9 | Identity lives in the control database; an app user connects any Dovecot login whose password they know. | The password is the proof of ownership. |
+| MAIL-10 | Remote images load only on the reader's choice, once ("Load images") or for a sender ("Always load images from…"), and only through the server's proxy: the browser never contacts the sender's server. Proxy links are sealed, bound to one user and expire after 30 minutes. Trusting a sender is stored lower-cased per user (limit 1000) and audited. Until the per-user databases exist (P2) `image_senders` lives in the control database. | Mail from the sender's own server tells them when and where a message was opened. Through the proxy they learn only that it was opened, and that from this server. The SSRF guard resolves once and dials the checked address, and every redirect is checked again. Mutation tests cover: user binding, expiry, the default of blocking, trusted-sender handling, link-time URL checks, the CSP source and the response headers. |
+
+## Operations (P0)
+
+| Ref | Decision | Why |
+|---|---|---|
+| OPS-1 | Master-key rotation re-wraps the per-user data keys and nothing else. The server takes a primary key (`FRK_MASTER_KEY_FILE`) and, only while rotating, earlier keys it can still open with (`FRK_MASTER_KEY_PREVIOUS_FILES`); every sealed value names the key that sealed it. `frk keys rotate` writes each user with a compare-and-swap, is safe to repeat and to interrupt, leaves any key it cannot open untouched and exits non-zero. `frk keys status` never says the old key can go while data sits under a key the server does not have. | Rotation without downtime and without anyone re-entering a mailbox password. A rotation that can overwrite a concurrent change, or that hides a failure, is worse than none. Tests include: a row changed between read and write, keys that cannot be opened, a wrong or lost key, and the operator's procedure through the real command. |
+| OPS-2 | The web app is built into the binary (`internal/webui`, `go:embed`) and served from memory: hashed assets cached for a year, gzip, ETags, index.html always revalidated, the app's routes answered with the app, a missing file is a 404, the server's own `/api/` and `/auth/` prefixes never answered with the app. Content types come from a table in the code, not from the system. The files of the app do not use the API's rate-limit allowance. The Vite dev server still serves the app in development. | A single file to deploy, nothing to read from disk (read-only root filesystem), and the same bytes in production as in the browser tests (`task e2e:embedded` runs the whole real-stack suite against the built binary). |
+| OPS-3 | Every response carries `nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `COOP: same-origin` and a restrictive `Permissions-Policy`; the default policy is `default-src 'none'; frame-ancestors 'none'` so an API answer can never act as a page; HSTS only when `FRK_BASE_URL` is https. The app's own page has its policy (scripts from this origin only, no eval, no framing); handlers may set their own (attachments). | Defence in depth around the sanitiser and the sandboxed frame. The real-stack suite fails if the page violates its own policy. |
+| OPS-4 | The container image is distroless static, non-root (65532), with one binary and a `HEALTHCHECK` that is the binary itself. It is run read-only, without capabilities and with no new privileges. `task image:check` proves those properties on a running container, including the process's real uid and capabilities, an empty `docker diff`, no secret in debug logs, clean exit on SIGTERM, and a refusal to start without a good master key. The server checks the master key before it touches the database. | The properties are claims until something fails when they stop being true. The key check moved earlier because the image check found that a missing key was reported only after the database connection and migrations. |
+| OPS-5 | The restore drill (`task drill:restore`) restores a dump into a fresh database and proves it matches, that the master key opens every stored secret, that the app starts on it with migrations off, that a wrong key is refused, and that rotation works on the restored real data. It fails on a database with no stored mailbox password. The recovery from a lost master key (`frk keys reset`) is not built. | A backup is only a backup once a restore has been seen to work, and the key is part of it. |
+
+

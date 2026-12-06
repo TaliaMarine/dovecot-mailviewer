@@ -1,0 +1,5 @@
+.env
+certs/
+dovecot/passwd
+dovecot/passwd.new
+master.key

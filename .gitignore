@@ -1,0 +1,13 @@
+/bin/
+/web/node_modules/
+/web/dist/
+# The web app is copied here before `go build` (task build). Only the placeholder is tracked.
+/internal/webui/dist/*
+!/internal/webui/dist/.gitkeep
+# Editor settings
+.idea/
+*.test
+*.out
+.env
+.env.*
+__pycache__/
