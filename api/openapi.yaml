@@ -421,6 +421,79 @@ components:
         - name
         - build
       type: object
+    SearchHit:
+      additionalProperties: false
+      properties:
+        from:
+          $ref: "#/components/schemas/SearchPerson"
+        has_attachments:
+          type: boolean
+        id:
+          description: The message in the index. Stable across folders, moves and rebuilds.
+          format: int64
+          type: integer
+        mailbox:
+          description: The folder to open the message from.
+          examples:
+            - INBOX
+          type: string
+        rank:
+          description: How well it matches. Higher is better.
+          format: float
+          type: number
+        received_at:
+          format: date-time
+          type: string
+        sent_at:
+          description: The Date header, when it is sane.
+          format: date-time
+          type: string
+        snippet:
+          description: The start of the text, without quotations. Empty until the text is read.
+          type: string
+        subject:
+          type: string
+        uid:
+          description: The message's UID in that folder.
+          format: int32
+          minimum: 0
+          type: integer
+      required:
+        - id
+        - subject
+        - from
+        - received_at
+        - snippet
+        - has_attachments
+        - mailbox
+        - uid
+        - rank
+      type: object
+    SearchOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/SearchOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        hits:
+          items:
+            $ref: "#/components/schemas/SearchHit"
+          type: array
+      required:
+        - hits
+      type: object
+    SearchPerson:
+      additionalProperties: false
+      properties:
+        address:
+          type: string
+        name:
+          type: string
+      type: object
     SendersOutputBody:
       additionalProperties: false
       properties:
@@ -484,12 +557,17 @@ components:
             - ready
             - error
           type: string
+        text_pending:
+          description: Messages whose subject and people are indexed but whose text is not read yet. They are not found by their words yet.
+          format: int64
+          type: integer
       required:
         - name
         - state
         - indexed
         - on_server
         - pending
+        - text_pending
         - failing
         - excluded
       type: object
@@ -1117,6 +1195,50 @@ paths:
       summary: A remote image of a message, fetched on the reader's behalf
       tags:
         - images
+  /search:
+    get:
+      description: Searches the subject, the people and the text of the messages that the index holds. A message is found by its subject as soon as its metadata is indexed, and by its text once the text is read. Folders left out of the index, and messages with no copy left on the server, are never returned.
+      operationId: search-messages
+      parameters:
+        - description: "What to look for, in the search language: words, \"phrases\", OR, -to-leave-out, and fields such as from:alice, subject:\"budget review\", in:INBOX, has:attachment, after:2025-03-01 or size:>5MB."
+          explode: false
+          in: query
+          name: q
+          required: true
+          schema:
+            description: "What to look for, in the search language: words, \"phrases\", OR, -to-leave-out, and fields such as from:alice, subject:\"budget review\", in:INBOX, has:attachment, after:2025-03-01 or size:>5MB."
+            maxLength: 500
+            minLength: 1
+            type: string
+        - description: How many messages to return at most.
+          explode: false
+          in: query
+          name: limit
+          schema:
+            default: 50
+            description: How many messages to return at most.
+            format: int64
+            maximum: 200
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SearchOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Search the messages in the index
+      tags:
+        - search
   /sync:
     get:
       description: "Reads the index only: it never contacts the mail server."

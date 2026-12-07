@@ -30,6 +30,9 @@ end $$;
 create trigger contents_vectors before insert or update of subject, from_name, from_addr, to_addrs, cc_addrs, body_text
   on contents for each row execute function frk_contents_vectors();
 
+-- Messages indexed before this migration get their vectors now: a no-op write fires the trigger on every row.
+update contents set subject = subject;
+
 -- +goose Down
 drop trigger contents_vectors on contents;
 drop function frk_contents_vectors();

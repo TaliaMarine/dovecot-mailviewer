@@ -7,7 +7,6 @@ package db
 
 import (
 	"context"
-	"time"
 )
 
 const markTextSkipped = `-- name: MarkTextSkipped :exec
@@ -23,86 +22,6 @@ type MarkTextSkippedParams struct {
 func (q *Queries) MarkTextSkipped(ctx context.Context, arg MarkTextSkippedParams) error {
 	_, err := q.db.Exec(ctx, markTextSkipped, arg.Column1, arg.TextNote)
 	return err
-}
-
-const searchMessages = `-- name: SearchMessages :many
-with q as (
-  select websearch_to_tsquery('english', $2) as en,
-         websearch_to_tsquery('simple', unaccent($2)) as ex
-)
-select c.id, c.subject, c.from_name, c.from_addr, c.sent_at, c.received_at, c.snippet, c.has_attachments, c.state,
-  loc.mailbox, loc.uid, loc.uidvalidity,
-  greatest(ts_rank_cd(c.tsv, q.en), ts_rank_cd(c.tsv_exact, q.ex))::real as rank
-from contents c
-cross join q
-join lateral (
-  select m.name as mailbox, l.uid, l.uidvalidity
-  from message_locations l join mailboxes m on m.id = l.mailbox_id
-  where l.content_id = c.id and l.expunged_at is null and not m.excluded
-  order by m.name = 'INBOX' desc, l.internal_date desc
-  limit 1
-) loc on true
-where (c.tsv @@ q.en or c.tsv_exact @@ q.ex)
-order by rank desc, c.received_at desc, c.id desc
-limit $1
-`
-
-type SearchMessagesParams struct {
-	MaxRows int32
-	Query   string
-}
-
-type SearchMessagesRow struct {
-	ID             int64
-	Subject        string
-	FromName       *string
-	FromAddr       *string
-	SentAt         *time.Time
-	ReceivedAt     time.Time
-	Snippet        *string
-	HasAttachments bool
-	State          string
-	Mailbox        string
-	Uid            int64
-	Uidvalidity    int64
-	Rank           float32
-}
-
-// Keyword search over the live messages: a message is found by its subject and people as soon as its metadata is in,
-// and by its text once the text pass has read it. Matches in either vector count; the exact vector is the one that
-// finds invoice numbers and other tokens the stemmer would change.
-func (q *Queries) SearchMessages(ctx context.Context, arg SearchMessagesParams) ([]SearchMessagesRow, error) {
-	rows, err := q.db.Query(ctx, searchMessages, arg.MaxRows, arg.Query)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SearchMessagesRow{}
-	for rows.Next() {
-		var i SearchMessagesRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Subject,
-			&i.FromName,
-			&i.FromAddr,
-			&i.SentAt,
-			&i.ReceivedAt,
-			&i.Snippet,
-			&i.HasAttachments,
-			&i.State,
-			&i.Mailbox,
-			&i.Uid,
-			&i.Uidvalidity,
-			&i.Rank,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const textCandidates = `-- name: TextCandidates :many

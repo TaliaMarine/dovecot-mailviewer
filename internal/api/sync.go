@@ -27,6 +27,7 @@ type SyncMailbox struct {
 	Indexed      int        `json:"indexed" doc:"Messages the index holds."`
 	OnServer     int        `json:"on_server" doc:"Messages the mail server held when last looked at."`
 	Pending      int        `json:"pending" doc:"Messages still to fetch in the running pass."`
+	TextPending  int        `json:"text_pending" doc:"Messages whose subject and people are indexed but whose text is not read yet. They are not found by their words yet."`
 	LastSyncedAt *time.Time `json:"last_synced_at,omitempty"`
 	Failing      bool       `json:"failing" doc:"The last pass failed. Details are in the server's log, never here."`
 	Excluded     bool       `json:"excluded" doc:"Left out of the index by the user: still readable live."`
@@ -67,9 +68,10 @@ func registerSync(api huma.API, svc SyncService, log *slog.Logger) {
 		for _, m := range list {
 			out.Body.Mailboxes = append(out.Body.Mailboxes, SyncMailbox{
 				Name: m.Name, SpecialUse: m.SpecialUse, State: m.State, Indexed: m.Indexed, OnServer: m.OnServer, Pending: m.Pending,
+				TextPending:  m.TextPending,
 				LastSyncedAt: m.LastSyncedAt, Failing: m.Failing, Excluded: m.Excluded,
 			})
-			if !m.Excluded && (m.State == "new" || m.State == "syncing" || m.Pending > 0) {
+			if !m.Excluded && (m.State == "new" || m.State == "syncing" || m.Pending > 0 || m.TextPending > 0) {
 				out.Body.Indexing = true
 			}
 		}

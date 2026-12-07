@@ -27,6 +27,7 @@ type fakeServer struct {
 	bodies     map[string]string // the source of a message, by Message-ID; others get a plain default
 	bodyCalls  int
 	bodyUIDs   []uint32 // every UID a Bodies call asked for
+	bodyErr    error    // when set, every Bodies call fails with it
 }
 
 type fakeFolder struct {
@@ -207,6 +208,9 @@ func (f *fakeSource) Bodies(_ context.Context, uids []uint32) ([]imap.Body, erro
 	defer f.s.mu.Unlock()
 	f.s.bodyCalls++
 	f.s.bodyUIDs = append(f.s.bodyUIDs, uids...)
+	if f.s.bodyErr != nil {
+		return nil, f.s.bodyErr
+	}
 	var out []imap.Body
 	for _, u := range uids {
 		m, ok := f.s.folders[f.sel].msgs[u]

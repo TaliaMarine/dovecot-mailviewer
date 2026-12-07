@@ -1,9 +1,9 @@
 # The sync: how the search index follows Dovecot
 
-The index is a copy of the *metadata* of the user's mailbox in their own database (docs/ops/databases.md): who wrote
-what, when, in which folder, with which flags. Reading the text of messages and searching it come next (docs/spec/04
-§3, docs/spec/05). The sync only ever reads from Dovecot (EXAMINE, SEARCH, FETCH with BODY.PEEK), and the same
-source-level guard that protects the interactive reader covers it.
+The index is a copy of the user's mailbox in their own database (docs/ops/databases.md): who wrote what, when, in which
+folder, with which flags, and the text of each message, which is what search looks through. The sync only ever reads
+from Dovecot (EXAMINE, SEARCH, FETCH with BODY.PEEK), and the same source-level guard that protects the interactive
+reader covers it.
 
 ## What runs
 
@@ -34,14 +34,47 @@ There are no checkpoints to keep. The difference between the server and the inde
 5. If the folder's UIDVALIDITY changed, every UID the index knew is meaningless: they are dropped and the folder is
    fetched again. Messages are matched by their Message-ID, so nothing a user attached to them is lost, and the ones
    the server no longer holds become tombstones.
+6. **The text pass** (`internal/syncer/text.go`) then reads the body of each message of the folder whose text is not
+   read yet, newest first. It downloads the whole source with `BODY.PEEK[]`, in batches held under 8 MB, and stores
+   the plain text (at most 256 KB), a snippet, and the SHA-256 of the source. A message over 10 MB is not downloaded:
+   it keeps its place with the note "too large". A message that cannot be parsed gets "unreadable". Neither is tried
+   again. The text of a message that two folders hold is read once.
+
+A message is searchable by its subject and its people as soon as step 2 has stored it, and by its words once step 6
+has read it. The two full-text vectors (`tsv`, the english one with subject, people and body weighted, and `tsv_exact`,
+the simple one with accents removed, for invoice numbers and other exact tokens) are kept by a trigger on `contents`,
+so every change to a row leaves them right.
 
 Messages are identified by their Message-ID (or, for the rare message without one, by a hash of its date, sender,
 subject and size), not by folder and UID. A message that is moved or copied between folders is the same message.
 
+## Searching
+
+`GET /api/v1/search?q=…&limit=…` searches the index in the query language of docs/spec/05 §1 (decisions QL-1 to QL-6):
+
+- words and `"phrases"`, with `OR` (capitals) binding tighter than the implicit AND, and `-` to leave a term out;
+  `word*` matches the start of a word;
+- `from:`, `to:`, `cc:`, `participant:`, `subject:`, `body:`, `list:` (substring matches; `from:@acme.test` is a domain);
+- `in:INBOX`, `in:"Projects/Q4"` or a kind of folder such as `in:sent` and `in:archive`, and `in:any`;
+- `is:flagged`, `is:answered`, `has:attachment`;
+- `after:2025-03-01`, `before:2025-06-30`, `date:2025`, `date:2025-03`, `newer:30d`, `older:2y`;
+- `size:>5MB`, `size:<800KB`, `size:>=2048` (units are powers of 1024).
+
+Results are the best match first, then the newest, each with the folder and UID to open the message from. Only messages
+with a copy on the server are returned, and messages that live only in folders the user has left out of the index never
+are. Fields the index cannot answer yet (`tag:`, `lens:`, `thread:`, `is:unread`, and the rest) are refused with the
+character they start at, rather than matching nothing. An error reads, for example, `the tag: search is not available
+yet (character 8)`.
+
+Measured on alice's 10,000 messages, after `ANALYZE`: 2 to 25 ms per query. Not measured yet: the 100,000 messages that
+the plan's bar is set for, where the substring matches on subject, body and people will grow with the table.
+
 ## Watching it
 
 `GET /api/v1/sync` shows, per folder, `state` (new, syncing, ready, error), how many messages are `indexed`, how many
-the server held (`on_server`), how many are still `pending`, and whether the last pass failed. It reads only the index
+the server held (`on_server`), how many are still `pending` (metadata), how many still await their `text_pending`, and
+whether the last pass failed. `indexing` is true while any of those is not done, so the search notice is not shown as
+finished while words are still missing. It reads only the index
 and never contacts Dovecot. `POST /api/v1/sync` asks for a refresh now. Error details stay in the server's log.
 
 A folder is `error` after a failed pass and is tried again by the next poll (and by the job's own retries, five at most).
@@ -50,11 +83,28 @@ nothing contacts Dovecot for that user until they enter it again.
 
 ## Measured
 
-On the seeded dev Dovecot, on a laptop: alice's 10,000 messages in 7 folders are indexed in 1.7 s (about 5,800
-messages/s, against the plan's bar of 300), and a pass with nothing new over all seven folders takes 62 ms.
+On the seeded dev Dovecot, on a laptop:
+
+- alice's 10,000 messages in 7 folders, metadata only: 1.7 s (about 5,800 messages/s).
+- the same, with the text of every message read as well: 3.8 to 4.2 s (about 2,400 to 2,650 messages/s, against the
+  plan's bar of 300 for the metadata pass). The text pass roughly doubles the first sync.
+- a pass with nothing new over all seven folders: about 60 to 100 ms, with no body downloaded.
+
+The test `TestAlicesTextIsReadAndSearchable` checks, against the real server, that every message's text is read, that
+the server's unseen counts do not move, that a hostile message's visible words are found, and that a word from a stored
+body finds its message.
 
 ## Not built yet
 
-The watcher (IDLE/NOTIFY, so new mail appears within seconds instead of at the next poll), the text pass, threading, and
-folder exclusion settings. Moves are not recognised as moves, but need no special handling: they are a new copy and a
-gone copy of the same message.
+- The watcher (IDLE/NOTIFY, so new mail appears within seconds instead of at the next poll).
+- The text pass's bandwidth limit (bounded bytes per second) and its own priority: it runs inside the folder's pass
+  now, and it downloads whole messages rather than only the text parts.
+- Attachment text (PDF, DOCX, XLSX, OCR), language detection, and quotation and signature removal beyond the simple
+  rule for quoted lines.
+- Threading (JWZ across folders), and deduplication of identical messages by hash.
+- Folder exclusion settings in the app: the `excluded` flag exists and is honoured, but nothing sets it yet.
+- The query language, facets, the lens, and the search quality gate (docs/spec/05 §8), which needs the user's own
+  questions.
+
+Moves are not recognised as moves, but need no special handling: they are a new copy and a gone copy of the same
+message.

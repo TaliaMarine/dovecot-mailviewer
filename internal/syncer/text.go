@@ -37,6 +37,9 @@ func (s *Syncer) textPass(ctx context.Context, pool *pgxpool.Pool, q *udb.Querie
 		if len(batch) == 0 {
 			return nil
 		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		n, err := s.readTexts(ctx, pool, src, batch)
 		if err != nil {
 			return err

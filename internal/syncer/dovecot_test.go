@@ -6,11 +6,13 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/imap"
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/search"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/store/storetest"
 )
 
@@ -180,4 +182,130 @@ func TestAlicesTenThousandMessagesMeetTheSyncSpeedBar(t *testing.T) {
 		}
 	}
 	t.Logf("a pass over all %d folders with nothing new takes %s", len(refs), time.Since(start).Round(time.Millisecond))
+}
+
+func TestAlicesTextIsReadAndSearchable(t *testing.T) {
+	if testing.Short() {
+		t.Skip("takes several seconds")
+	}
+	sy, f, pool := realFixture(t, "alice")
+	ctx := context.Background()
+	before := unseenOnServer(t, pool, f.uid)
+	refs, err := sy.Discover(ctx, f.uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range refs {
+		if _, err := sy.SyncMailbox(ctx, f.uid, r.Name); err != nil {
+			t.Fatalf("%s: %v", r.Name, err)
+		}
+	}
+
+	if n := f.count("select count(*) from contents c where c.state = 'metadata' and exists (select 1 from message_locations l where l.content_id = c.id and l.expunged_at is null)"); n != 0 {
+		t.Fatalf("%d messages still wait for their text after a full pass", n)
+	}
+	if n := f.count("select count(*) from contents where state = 'text' and body_text is null"); n != 0 {
+		t.Errorf("%d messages were marked read with no text at all", n)
+	}
+	if n := f.count("select count(*) from contents where text_note is not null"); n != 0 {
+		t.Errorf("%d messages were given a note (too large or unreadable) in the seeded mailbox", n)
+	}
+
+	// The hostile messages are found by what a person reads in them, not by what they run.
+	hits, err := (&search.Service{Users: f.users}).Search(ctx, f.uid, "trackers forms", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, h := range hits {
+		found = found || strings.HasPrefix(h.Subject, "[test] Hostile HTML: scripts")
+	}
+	if !found {
+		t.Errorf("the hostile test message is not found by its visible words (%d hits)", len(hits))
+	}
+
+	// A word from a stored body finds the message it came from.
+	var id int64
+	var body string
+	up, err := f.users.For(ctx, f.uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := up.QueryRow(ctx, "select id, body_text from contents where state = 'text' and length(body_text) > 300 order by id limit 1").Scan(&id, &body); err != nil {
+		t.Fatal(err)
+	}
+	var word string
+	for _, w := range strings.Fields(body) {
+		w = strings.Trim(w, `.,;:!?"'()[]`)
+		if len(w) >= 9 && strings.IndexFunc(w, func(r rune) bool { return r < 'A' || r > 'z' }) < 0 {
+			word = w
+			break
+		}
+	}
+	if word == "" {
+		t.Skip("no plain word of nine letters in the sample body")
+	}
+	hits, err = (&search.Service{Users: f.users}).Search(ctx, f.uid, word, 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []int64
+	for _, h := range hits {
+		ids = append(ids, h.ID)
+	}
+	if !slices.Contains(ids, id) {
+		t.Errorf("the word %q from message %d does not find it (%d hits)", word, id, len(hits))
+	}
+
+	after := unseenOnServer(t, pool, f.uid)
+	for name, b := range before {
+		if after[name] != b {
+			t.Errorf("%s: reading the text changed the server's counts from %v to %v", name, b, after[name])
+		}
+	}
+}
+
+// TestSearchTimesOnAlicesMailbox measures, and does not assert: the bar of docs/spec/20 is for 100,000 messages, and this
+// is the 10,000 of the dev corpus. It records what the queries cost here, so the next change can be compared with it.
+func TestSearchTimesOnAlicesMailbox(t *testing.T) {
+	if testing.Short() {
+		t.Skip("takes several seconds")
+	}
+	sy, f, _ := realFixture(t, "alice")
+	ctx := context.Background()
+	refs, err := sy.Discover(ctx, f.uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range refs {
+		if _, err := sy.SyncMailbox(ctx, f.uid, r.Name); err != nil {
+			t.Fatalf("%s: %v", r.Name, err)
+		}
+	}
+	// A database that was just filled has no statistics, and the planner guesses badly. Autovacuum would have run
+	// by the time anyone searches; ANALYZE stands in for that, so the numbers are the ones people get.
+	if _, err := f.pool.Exec(ctx, "analyze"); err != nil {
+		t.Fatal(err)
+	}
+	svc := &search.Service{Users: f.users}
+	for _, q := range []string{
+		"budget", "from:alice", "in:INBOX has:attachment", "after:2025-01-01 subject:invoice",
+		"pizza OR invoice -in:sent", "body:invoice", `"quarterly report"`,
+	} {
+		var worst, total time.Duration
+		var hits int
+		const runs = 5
+		for i := 0; i < runs; i++ {
+			start := time.Now()
+			h, err := svc.Search(ctx, f.uid, q, 50)
+			took := time.Since(start)
+			if err != nil {
+				t.Fatalf("%q: %v", q, err)
+			}
+			hits = len(h)
+			total += took
+			worst = max(worst, took)
+		}
+		t.Logf("%-34s %3d hits, mean %6s, worst %6s (10,000 messages)", q, hits, (total / runs).Round(time.Millisecond), worst.Round(time.Millisecond))
+	}
 }

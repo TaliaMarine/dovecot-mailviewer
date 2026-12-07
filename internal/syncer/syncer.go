@@ -447,7 +447,7 @@ func (s *Syncer) Status(ctx context.Context, userID int64) ([]MailboxStatus, err
 	out := make([]MailboxStatus, 0, len(rows))
 	for _, r := range rows {
 		m := MailboxStatus{Name: r.Name, State: r.SyncState, Indexed: int(r.Indexed), OnServer: int(r.OnServer), Pending: int(r.Pending),
-			TextPending: int(r.TextPending),
+			TextPending:  int(r.TextPending),
 			LastSyncedAt: r.LastSyncedAt, Failing: r.Failing, Excluded: r.Excluded}
 		if r.SpecialUse != nil {
 			m.SpecialUse = *r.SpecialUse

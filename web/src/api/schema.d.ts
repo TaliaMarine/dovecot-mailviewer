@@ -218,6 +218,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search the messages in the index
+         * @description Searches the subject, the people and the text of the messages that the index holds. A message is found by its subject as soon as its metadata is indexed, and by its text once the text is read. Folders left out of the index, and messages with no copy left on the server, are never returned.
+         */
+        get: operations["search-messages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sync": {
         parameters: {
             query?: never;
@@ -484,6 +504,53 @@ export interface components {
             /** @example Franking */
             name: string;
         };
+        SearchHit: {
+            from: components["schemas"]["SearchPerson"];
+            has_attachments: boolean;
+            /**
+             * Format: int64
+             * @description The message in the index. Stable across folders, moves and rebuilds.
+             */
+            id: number;
+            /**
+             * @description The folder to open the message from.
+             * @example INBOX
+             */
+            mailbox: string;
+            /**
+             * Format: float
+             * @description How well it matches. Higher is better.
+             */
+            rank: number;
+            /** Format: date-time */
+            received_at: string;
+            /**
+             * Format: date-time
+             * @description The Date header, when it is sane.
+             */
+            sent_at?: string;
+            /** @description The start of the text, without quotations. Empty until the text is read. */
+            snippet: string;
+            subject: string;
+            /**
+             * Format: int32
+             * @description The message's UID in that folder.
+             */
+            uid: number;
+        };
+        SearchOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/SearchOutputBody.json
+             */
+            readonly $schema?: string;
+            hits: components["schemas"]["SearchHit"][];
+        };
+        SearchPerson: {
+            address?: string;
+            name?: string;
+        };
         SendersOutputBody: {
             /**
              * Format: uri
@@ -524,6 +591,11 @@ export interface components {
              * @enum {string}
              */
             state: "new" | "syncing" | "ready" | "error";
+            /**
+             * Format: int64
+             * @description Messages whose subject and people are indexed but whose text is not read yet. They are not found by their words yet.
+             */
+            text_pending: number;
         };
         SyncOutputBody: {
             /**
@@ -1270,6 +1342,40 @@ export interface operations {
             };
             /** @description Bad Gateway */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "search-messages": {
+        parameters: {
+            query: {
+                /** @description What to look for, in the search language: words, "phrases", OR, -to-leave-out, and fields such as from:alice, subject:"budget review", in:INBOX, has:attachment, after:2025-03-01 or size:>5MB. */
+                q: string;
+                /** @description How many messages to return at most. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };

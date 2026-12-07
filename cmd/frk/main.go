@@ -25,6 +25,7 @@ import (
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/imgproxy"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/jobs"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/mailbox"
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/search"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/store"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/store/db"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/syncer"
@@ -197,6 +198,7 @@ func serve() error {
 	var jobClient *river.Client[pgx.Tx] // made below; the callback below uses it once it exists
 	var mailSvc *mailbox.Service
 	var syncControl api.SyncService
+	var searchSvc api.SearchService
 	if cfg.HasRole(config.RoleAPI) || cfg.HasRole(config.RoleWorker) {
 		if cfg.IMAPAddr == "" {
 			return errors.New("FRK_IMAP_ADDR is not set: the app needs the Dovecot IMAPS address, for example mail.example:993")
@@ -248,6 +250,9 @@ func serve() error {
 	if sy != nil && authSvc != nil {
 		syncControl = syncer.Control{Syncer: sy, Client: jobClient}
 	}
+	if authSvc != nil {
+		searchSvc = &search.Service{Users: users}
+	}
 
 	var web *webui.Handler
 	if cfg.HasRole(config.RoleAPI) {
@@ -270,6 +275,7 @@ func serve() error {
 			Auth:           authSvc,
 			Mail:           mailSvc,
 			Sync:           syncControl,
+			Search:         searchSvc,
 			Limiter:        httpx.NewLimiter(cfg.RateLimitRPS, cfg.RateLimitBurst),
 			AuthLimiter:    authLimiter, // sign-in is rare: a script hammering it is not a person
 			TrustedProxies: proxies,

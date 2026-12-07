@@ -41,7 +41,9 @@ type Options struct {
 	Mail *mailbox.Service
 	// Sync reports on the search index and asks for a refresh. Nil leaves the endpoints out.
 	Sync SyncService
-	Log  *slog.Logger
+	// Search finds messages in the index. Nil leaves the endpoint out.
+	Search SearchService
+	Log    *slog.Logger
 	// MailDocOnly registers the mailbox operations without a service, only so they appear in the document.
 	MailDocOnly bool
 }
@@ -140,6 +142,9 @@ func New(mux *http.ServeMux, b Build, opt Options) huma.API {
 	}
 	if opt.Sync != nil || opt.MailDocOnly {
 		registerSync(api, opt.Sync, log)
+	}
+	if opt.Search != nil || opt.MailDocOnly {
+		registerSearch(api, opt.Search, log)
 	}
 
 	return api

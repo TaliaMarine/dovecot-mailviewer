@@ -71,6 +71,11 @@ func TestSyncStatusSaysWhetherTheIndexIsStillBeingBuilt(t *testing.T) {
 	if w := syncServe(t, f, true, http.MethodGet); !strings.Contains(w.Body.String(), `"indexing":false`) {
 		t.Errorf("a finished index is still 'indexing': %s", w.Body)
 	}
+	// Messages whose text is still unread keep the index unfinished, even with every folder at rest.
+	f.list = []syncer.MailboxStatus{{Name: "INBOX", State: "ready", Indexed: 100, OnServer: 100, TextPending: 12}}
+	if w := syncServe(t, f, true, http.MethodGet); !strings.Contains(w.Body.String(), `"indexing":true`) || !strings.Contains(w.Body.String(), `"text_pending":12`) {
+		t.Errorf("text still to read does not show: %s", w.Body)
+	}
 	// A folder the user left out of the index does not make it look unfinished.
 	f.list = []syncer.MailboxStatus{{Name: "Junk", State: "new", Excluded: true}}
 	if w := syncServe(t, f, true, http.MethodGet); !strings.Contains(w.Body.String(), `"indexing":false`) {
