@@ -1,18 +1,29 @@
 <script setup lang="ts">
 // The real mail screen (P1): folders, the open folder newest first, and the open message, all read live from the
 // user's Dovecot mailbox. Search, lenses, tags and the timeline arrive with the index (P2).
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useDisplay } from 'vuetify'
 import { useRoute, useRouter } from 'vue-router'
 import { useStorage } from '@vueuse/core'
-import { mdiFormatAlignJustify, mdiFormatListText, mdiMagnify, mdiMenu, mdiThemeLightDark, mdiWeatherNight, mdiWhiteBalanceSunny, mdiRefresh } from '@mdi/js'
+import { mdiFormatAlignJustify, mdiFormatListText, mdiMenu, mdiThemeLightDark, mdiWeatherNight, mdiWhiteBalanceSunny, mdiRefresh } from '@mdi/js'
 import FrkMessageList from '@/components/frk/FrkMessageList.vue'
 import FrkResizer from '@/components/frk/FrkResizer.vue'
 import FrkUserMenu from '@/components/frk/FrkUserMenu.vue'
+import LiveFacetRail from '@/components/frk/LiveFacetRail.vue'
+import LiveLensDialog from '@/components/frk/LiveLensDialog.vue'
+import LiveLensList from '@/components/frk/LiveLensList.vue'
 import LiveReader from '@/components/frk/LiveReader.vue'
+import LiveRuleDialog from '@/components/frk/LiveRuleDialog.vue'
+import LiveScrubber from '@/components/frk/LiveScrubber.vue'
+import LiveSearchBox from '@/components/frk/LiveSearchBox.vue'
 import LiveSidebar from '@/components/frk/LiveSidebar.vue'
 import { useBoxSize } from '@/composables/useBoxSize'
 import { useLiveMail, type LiveRow } from '@/composables/useLiveMail'
+import { useIgnore } from '@/composables/useIgnore'
+import { useLenses, type Lens, type LensTemplate } from '@/composables/useLenses'
+import { useSearch } from '@/composables/useSearch'
+import { api } from '@/api/client'
+import { hasTerm, monthOf, quoteValue, toggleField } from '@/search/terms'
 import { describe } from '@/api/problems'
 import { useThemeMode } from '@/theme/useThemeMode'
 
@@ -21,6 +32,30 @@ const router = useRouter()
 const { smAndDown } = useDisplay()
 const { mode, cycle } = useThemeMode()
 const mail = useLiveMail()
+const search = useSearch()
+// Top-level refs, so the template unwraps them.
+const searchText = search.text
+const searchActive = search.active
+const searchBox = ref<InstanceType<typeof LiveSearchBox>>()
+const ig = useIgnore()
+const lensState = useLenses()
+// Top-level refs, so the template unwraps them.
+const lensList = lensState.lenses
+const lensTemplates = lensState.templates
+const lensDialog = ref<InstanceType<typeof LiveLensDialog>>()
+let lensTimer = 0
+const ruleDialog = ref<InstanceType<typeof LiveRuleDialog>>()
+/** What the last rule change did, in words, for the person to read. */
+const ruleNote = ref('')
+/**
+ * The messages the server says are hidden (06 §8): the ones in the open folder, and the ones the Ignored view shows.
+ * The folder list drops them, so a hidden message does not appear there; nothing says so (IGN-4).
+ */
+const hiddenIds = shallowRef<Set<string>>(new Set())
+/** Why each hidden hit is hidden, from the Ignored view. */
+const hiddenWhy = shallowRef<Map<string, string>>(new Map())
+/** How many messages of the open folder are hidden, so that the count matches the list. */
+const hiddenInFolder = ref(0)
 
 const density = useStorage<'comfortable' | 'compact'>('frk.density', 'comfortable')
 const sidebarWidth = useStorage('frk.w.sidebar', 272)
@@ -38,13 +73,135 @@ const now = Date.now()
 
 // The open folder and message live in the URL, so reload and back/forward restore them (12 §9).
 function pushState() {
-  void router.replace({ query: { ...route.query, f: mail.folder.value || undefined, m: mail.selectedId.value || undefined } })
+  void router.replace({ query: { ...route.query, f: mail.folder.value || undefined, m: mail.selectedId.value || undefined, q: search.query.value || undefined } })
+}
+
+// Searching: the box runs the query on Enter; the facets and the timeline edit the query and run it again.
+// The address is written as the query is set, not when the results arrive, so that a reload at any moment keeps it.
+async function runSearch() {
+  const running = search.submit()
+  pushState()
+  await running
+  if (search.active.value) void search.refreshIndexing()
+}
+async function clearSearch() {
+  const running = search.clear()
+  pushState()
+  await running
+  searchBox.value?.focus()
+}
+async function facet(edit: () => Promise<void>) {
+  const running = edit()
+  pushState()
+  await running
+}
+const searchError = computed(() => {
+  const e = search.error.value
+  if (!e) return null
+  return e.status === 400 ? e.detail || 'That search could not be read.' : describe(e)
+})
+const chosenMonth = computed(() => monthOf(search.query.value))
+const ignoredView = computed(() => hasTerm(search.query.value, 'in', 'ignored') || hasTerm(search.query.value, 'is', 'ignored'))
+const folderRows = computed<LiveRow[]>(() => mail.rows.value.filter((r) => !hiddenIds.value.has(String(r.id))))
+// What the message list shows: the search hits while a search is on, else the open folder without its hidden mail.
+const listRows = computed<LiveRow[]>(() => (searchActive.value ? search.hits.value : folderRows.value))
+const readerHidden = computed(() => !!mail.selectedId.value && hiddenIds.value.has(mail.selectedId.value))
+const readerHiddenBy = computed(() => (mail.selectedId.value ? hiddenWhy.value.get(mail.selectedId.value) : undefined))
+
+/** Asks the server which messages of the open folder are hidden. It never fails the folder: nothing is hidden then. */
+async function refreshHidden() {
+  const folder = mail.folder.value
+  if (!folder) {
+    hiddenIds.value = new Set()
+    hiddenInFolder.value = 0
+    return
+  }
+  const q = `in:ignored in:${quoteValue(folder)}`
+  try {
+    const [hits, count] = await Promise.all([
+      api.GET('/search', { params: { query: { q, limit: 200 } } }),
+      api.GET('/search/facets', { params: { query: { q } } }),
+    ])
+    if (hits.data) hiddenIds.value = new Set(hits.data.hits.map((h) => h.message_id))
+    if (count.data) hiddenInFolder.value = count.data.total
+  } catch {
+    hiddenIds.value = new Set()
+    hiddenInFolder.value = 0
+  }
+}
+
+// When a search comes back, the hidden hits it shows are known to be hidden, with the reason for each.
+watch(search.hits, () => {
+  if (!ignoredView.value) return
+  const ids = new Set(hiddenIds.value)
+  const why = new Map<string, string>()
+  for (const h of search.hits.value) {
+    ids.add(String(h.id))
+    if (h.hiddenBy) why.set(String(h.id), h.hiddenBy)
+  }
+  hiddenIds.value = ids
+  hiddenWhy.value = why
+})
+
+/** After a change to what is hidden: the folder and any search are read again. */
+async function afterHiddenChange() {
+  void lensState.load() // what is hidden is not in a lens's count
+  await refreshHidden()
+  if (searchActive.value) await search.run(search.query.value)
+}
+
+async function ignoreOpen() {
+  const id = mail.selectedId.value
+  if (id && (await ig.ignoreMessage(id))) await afterHiddenChange()
+}
+
+async function showOpen() {
+  const id = mail.selectedId.value
+  if (!id) return
+  const res = await ig.restoreMessage(id)
+  if (res) await afterHiddenChange()
+}
+
+async function deleteRule(id: number) {
+  const d = await ig.deleteRule(id)
+  if (d) ruleNote.value = `Rule deleted. Hidden mail went from ${fmtCount(d.hidden_before)} to ${fmtCount(d.hidden_after)}.`
+  await afterHiddenChange()
+}
+
+async function ruleMade() {
+  ruleNote.value = 'Rule made. Its mail is hidden now.'
+  await afterHiddenChange()
+}
+
+const fmtCount = (n: number) => n.toLocaleString('en')
+
+/** Opens a lens: its query goes in the search box and runs, and the lens is noted as looked at (so "new" starts again). */
+async function openLens(l: Lens) {
+  sidebarOverlay.value = false
+  const running = search.run(l.query)
+  pushState()
+  await running
+  if (search.active.value) void search.refreshIndexing()
+  void lensState.viewed(l.id)
+}
+
+async function removeLens(l: Lens) {
+  await lensState.remove(l.id)
+}
+
+async function addTemplate(t: LensTemplate) {
+  await lensState.create(t.name, t.query)
+}
+
+function toggleIgnoredView() {
+  return facet(() => search.run(toggleField(search.query.value, 'in', 'ignored')))
 }
 
 async function open(name: string) {
   sidebarOverlay.value = false
   readerOpen.value = false
   await mail.openFolder(name)
+  await refreshHidden()
   pushState()
 }
 
@@ -54,10 +211,10 @@ async function choose(id: string | null, openReader = false) {
   pushState()
 }
 
-const selIndex = computed(() => mail.rows.value.findIndex((r) => r.id === mail.selectedId.value))
+const selIndex = computed(() => listRows.value.findIndex((r) => r.id === mail.selectedId.value))
 
 function move(delta: number) {
-  const rows = mail.rows.value
+  const rows = listRows.value
   if (!rows.length) return
   const next = Math.min(rows.length - 1, Math.max(0, (selIndex.value < 0 ? (delta > 0 ? -1 : rows.length) : selIndex.value) + delta))
   void choose(rows[next]!.id)
@@ -92,6 +249,9 @@ function onKey(e: KeyboardEvent) {
       if (smAndDown.value) sidebarOverlay.value = !sidebarOverlay.value
       else sidebarOpen.value = !sidebarOpen.value
       break
+    case '/':
+      searchBox.value?.focus()
+      break
     default:
       return
   }
@@ -105,22 +265,48 @@ onMounted(async () => {
   const wanted = typeof route.query.f === 'string' ? route.query.f : ''
   const known = mail.mailboxes.value.some((m) => m.name === wanted && m.selectable)
   await mail.openFolder(known ? wanted : mail.defaultFolder())
+  await refreshHidden()
+  void ig.loadRules()
+  void lensState.load()
+  void lensState.loadTemplates()
+  // Counts change as mail arrives: they are read again now and then. (Live updates come with the watcher.)
+  lensTimer = window.setInterval(() => void lensState.load(), 60_000)
   const m = typeof route.query.m === 'string' ? route.query.m : ''
   if (m && !mail.connectNeeded.value) {
     if (smAndDown.value) readerOpen.value = true
     await mail.select(m)
   }
+  // A query in the address runs again on a fresh load. This waits for the folder to load, so the person may already have
+  // searched by then: a search that is running or has run wins, and the address is not searched a second time.
+  const q = typeof route.query.q === 'string' ? route.query.q : ''
+  if (q && !search.query.value) {
+    await search.run(q)
+    void search.refreshIndexing()
+  }
   pushState()
 })
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKey)
+  window.clearInterval(lensTimer)
+})
 
 // The server says the mailbox needs (re)connecting: go to the page that does it, and come back here afterwards.
 watch(mail.connectNeeded, (why) => {
   if (why) void router.replace({ name: 'connect', query: { return: route.fullPath, ...(why === 'failed' ? { reason: 'failed' } : {}) } })
 })
 
-const folderTitle = computed(() => mail.folder.value || 'Mail')
-const status = computed(() => (mail.loadingList.value && !mail.rows.value.length ? 'Loading…' : `${mail.total.value.toLocaleString('en')} ${mail.total.value === 1 ? 'message' : 'messages'}`))
+const folderTitle = computed(() => (searchActive.value ? 'Search results' : mail.folder.value || 'Mail'))
+const status = computed(() => {
+  if (searchActive.value) {
+    if (search.loading.value && !search.hits.value.length) return 'Searching…'
+    const n = search.total.value
+    if (n > search.hits.value.length) return `${search.hits.value.length.toLocaleString('en')} shown of ${n.toLocaleString('en')}`
+    return `${n.toLocaleString('en')} ${n === 1 ? 'result' : 'results'}`
+  }
+  if (mail.loadingList.value && !mail.rows.value.length) return 'Loading…'
+  const shown = Math.max(0, mail.total.value - hiddenInFolder.value)
+  return `${shown.toLocaleString('en')} ${shown === 1 ? 'message' : 'messages'}`
+})
 const isRead = (r: LiveRow) => r.seen
 </script>
 
@@ -131,11 +317,14 @@ const isRead = (r: LiveRow) => r.seen
         <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="mdiMenu" /></svg>
       </button>
       <span class="brand">Franking</span>
-      <!-- Search needs the index, which is built in the next phase. It is shown so its place is clear, and disabled so it does not pretend. -->
-      <div class="search" title="Search arrives with the mail index">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="mdiMagnify" /></svg>
-        <input type="text" disabled aria-label="Search (not available yet)" placeholder="Search arrives with the mail index" />
-      </div>
+      <LiveSearchBox
+        ref="searchBox"
+        v-model="searchText"
+        :error="searchError"
+        :busy="search.loading.value"
+        @submit="runSearch"
+        @clear="clearSearch"
+      />
       <div class="tools">
         <button type="button" class="tool" :aria-label="`Theme: ${mode}. Press to change.`" :title="`Theme: ${mode}`" @click="cycle">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="themeIcon" /></svg>
@@ -146,12 +335,64 @@ const isRead = (r: LiveRow) => r.seen
 
     <div class="body">
       <aside v-if="showSidebar" class="sidebar" :style="{ width: `${sidebarWidth}px` }">
-        <LiveSidebar :mailboxes="mail.sorted.value" :current="mail.folder.value" @open="open" />
+        <div class="sidecol">
+          <LiveLensList
+            :lenses="lensList"
+            :templates="lensTemplates"
+            :query="search.query.value"
+            @open="openLens"
+            @remove="removeLens"
+            @add-template="addTemplate"
+          />
+          <div class="sidemain">
+            <LiveFacetRail
+              v-if="searchActive"
+              :facets="search.facets.value"
+              :query="search.query.value"
+              :loading="search.loading.value"
+              :rules="ig.rules.value"
+              :ignored-view="ignoredView"
+              @toggle-folder="(name: string) => facet(() => search.toggleFolder(name))"
+              @toggle-attachments="facet(() => search.toggleAttachments())"
+              @toggle-hidden="toggleIgnoredView"
+              @delete-rule="deleteRule"
+              @clear="clearSearch"
+            />
+            <LiveSidebar v-else :mailboxes="mail.sorted.value" :current="mail.folder.value" @open="open" />
+          </div>
+        </div>
       </aside>
       <FrkResizer v-if="showSidebar" v-model="sidebarWidth" orientation="vertical" :min="200" :max="360" label="Resize folders" />
       <template v-if="smAndDown && sidebarOverlay">
         <div class="scrim" @click="sidebarOverlay = false" />
-        <aside class="sidebar overlay"><LiveSidebar :mailboxes="mail.sorted.value" :current="mail.folder.value" @open="open" /></aside>
+        <aside class="sidebar overlay">
+          <div class="sidecol">
+            <LiveLensList
+              :lenses="lensList"
+              :templates="lensTemplates"
+              :query="search.query.value"
+              @open="openLens"
+              @remove="removeLens"
+              @add-template="addTemplate"
+            />
+            <div class="sidemain">
+              <LiveFacetRail
+                v-if="searchActive"
+                :facets="search.facets.value"
+                :query="search.query.value"
+                :loading="search.loading.value"
+                :rules="ig.rules.value"
+                :ignored-view="ignoredView"
+                @toggle-folder="(name: string) => facet(() => search.toggleFolder(name))"
+                @toggle-attachments="facet(() => search.toggleAttachments())"
+                @toggle-hidden="toggleIgnoredView"
+                @delete-rule="deleteRule"
+                @clear="clearSearch"
+              />
+              <LiveSidebar v-else :mailboxes="mail.sorted.value" :current="mail.folder.value" @open="open" />
+            </div>
+          </div>
+        </aside>
       </template>
 
       <main ref="mainEl" class="main">
@@ -160,7 +401,23 @@ const isRead = (r: LiveRow) => r.seen
             <h1 class="title">{{ folderTitle }}</h1>
             <span class="count tnum" aria-live="polite">{{ status }}</span>
             <span class="spacer" />
-            <button type="button" class="tool small" aria-label="Reload this folder" title="Reload this folder" @click="open(mail.folder.value)">
+            <button
+              v-if="searchActive && !ignoredView && search.query.value"
+              type="button"
+              class="link-btn"
+              @click="lensDialog?.show(search.query.value)"
+            >
+              Save as a lens
+            </button>
+            <button
+              v-if="searchActive && !ignoredView && search.hits.value.length > 0"
+              type="button"
+              class="link-btn"
+              @click="ruleDialog?.show(search.query.value)"
+            >
+              Ignore these from now on…
+            </button>
+            <button v-if="!searchActive" type="button" class="tool small" aria-label="Reload this folder" title="Reload this folder" @click="open(mail.folder.value)">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="mdiRefresh" /></svg>
             </button>
             <div class="seg" role="group" aria-label="Row density">
@@ -173,40 +430,64 @@ const isRead = (r: LiveRow) => r.seen
             </div>
           </div>
 
+          <LiveScrubber
+            v-if="searchActive"
+            :buckets="search.buckets.value"
+            :chosen="chosenMonth"
+            @choose="(month: string) => facet(() => search.chooseTimelineMonth(month))"
+          />
+          <p v-if="searchActive && search.indexing.value" class="notice" role="status">
+            The search index is still being built, so results may be missing mail.
+          </p>
+          <p v-if="ignoredView" class="notice calm" role="status">
+            <template v-if="search.total.value">Hidden mail: {{ fmtCount(search.total.value) }}. Each message says why it is hidden. Show one again, or delete the rule that hides it.</template>
+            <template v-else>Nothing is hidden.</template>
+          </p>
+          <p v-if="ruleNote" class="notice calm" role="status">{{ ruleNote }}</p>
+          <p v-if="lensState.error.value" class="problem" role="alert">{{ lensState.error.value.detail || 'That did not work. Try again.' }}</p>
+          <p v-if="ig.error.value" class="problem" role="alert">{{ ig.error.value.detail || 'That did not work. Try again.' }}</p>
+
           <div class="listbody">
-            <p v-if="mail.listError.value" class="problem" role="alert">
+            <p v-if="!searchActive && mail.listError.value" class="problem" role="alert">
               {{ describe(mail.listError.value) }}
               <button type="button" class="link" @click="open(mail.folder.value)">Retry now</button>
             </p>
-            <p v-else-if="mail.mailboxesError.value" class="problem" role="alert">
+            <p v-else-if="!searchActive && mail.mailboxesError.value" class="problem" role="alert">
               {{ describe(mail.mailboxesError.value) }}
               <button type="button" class="link" @click="mail.loadMailboxes()">Retry now</button>
             </p>
-            <div v-else-if="!mail.loadingList.value && !mail.rows.value.length" class="empty">
+            <div v-else-if="searchActive && !search.loading.value && !search.hits.value.length && !searchError" class="empty">
+              <p class="lead">No message matches this search.</p>
+              <p>Clear a filter in the rail, or try fewer words.</p>
+            </div>
+            <div v-else-if="!searchActive && !mail.loadingList.value && !mail.rows.value.length" class="empty">
               <p class="lead">This folder is empty.</p>
             </div>
             <FrkMessageList
               v-else
-              :items="mail.rows.value"
+              :items="listRows"
               :selected-id="mail.selectedId.value"
               :density="density"
               :is-read="isRead"
-              :reset-key="mail.folder.value"
+              :reset-key="searchActive ? `search:${search.query.value}` : mail.folder.value"
               :now="now"
               @select="(r: LiveRow) => choose(r.id)"
               @open="(r: LiveRow) => choose(r.id, true)"
-              @end="mail.loadMore()"
+              @end="searchActive || mail.loadMore()"
             />
           </div>
         </section>
 
         <FrkResizer v-if="!smAndDown" v-model="listWidth" orientation="vertical" :min="420" :max="listMax" label="Resize message list" />
 
+        <LiveRuleDialog ref="ruleDialog" :ignore="ig" @created="ruleMade" />
+        <LiveLensDialog ref="lensDialog" :lenses="lensState" />
+
         <section v-if="!smAndDown" class="readerpane" aria-label="Reader">
-          <LiveReader :message="mail.message.value" :loading="mail.loadingMessage.value" :error="mail.messageError.value" :image-error="mail.imageError.value" :show-back="false" @load-images="mail.loadImages()" @trust-sender="(a) => mail.setSenderTrusted(a, true)" @forget-sender="(a) => mail.setSenderTrusted(a, false)" />
+          <LiveReader :message="mail.message.value" :loading="mail.loadingMessage.value" :error="mail.messageError.value" :image-error="mail.imageError.value" :show-back="false" :hidden="readerHidden" :hidden-by="readerHiddenBy" :ignore-error="ig.error.value" @ignore="ignoreOpen" @restore="showOpen" @load-images="mail.loadImages()" @trust-sender="(a) => mail.setSenderTrusted(a, true)" @forget-sender="(a) => mail.setSenderTrusted(a, false)" />
         </section>
         <section v-else-if="readerOpen && mail.selectedId.value" class="readerpane overlay" aria-label="Reader">
-          <LiveReader :message="mail.message.value" :loading="mail.loadingMessage.value" :error="mail.messageError.value" :image-error="mail.imageError.value" :show-back="true" @back="readerOpen = false" @load-images="mail.loadImages()" @trust-sender="(a) => mail.setSenderTrusted(a, true)" @forget-sender="(a) => mail.setSenderTrusted(a, false)" />
+          <LiveReader :message="mail.message.value" :loading="mail.loadingMessage.value" :error="mail.messageError.value" :image-error="mail.imageError.value" :show-back="true" :hidden="readerHidden" :hidden-by="readerHiddenBy" :ignore-error="ig.error.value" @back="readerOpen = false" @ignore="ignoreOpen" @restore="showOpen" @load-images="mail.loadImages()" @trust-sender="(a) => mail.setSenderTrusted(a, true)" @forget-sender="(a) => mail.setSenderTrusted(a, false)" />
         </section>
       </main>
     </div>
@@ -234,29 +515,38 @@ const isRead = (r: LiveRow) => r.seen
   font-weight: 700;
   font-size: 16px;
 }
-.search {
-  flex: 1;
-  max-width: 820px;
+.sidecol {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--frk-hairline);
-  border-radius: var(--frk-radius-control);
-  color: var(--frk-ink-muted);
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
 }
-.search input {
+.sidemain {
   flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  font: inherit;
+  min-height: 0;
+}
+.link-btn {
+  all: unset;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--frk-registered);
+  text-decoration: underline;
+}
+.link-btn:focus-visible {
+  outline: 2px solid var(--frk-registered);
+  outline-offset: 2px;
+}
+.notice.calm {
   color: var(--frk-ink-muted);
 }
-.search input::placeholder {
-  color: var(--frk-ink-muted);
+.notice {
+  flex: none;
+  margin: 0;
+  padding: 6px 12px;
+  font-size: 13px;
+  color: var(--frk-pending);
+  background: var(--frk-frame);
+  border-bottom: 1px solid var(--frk-hairline);
 }
 .tools {
   margin-left: auto;

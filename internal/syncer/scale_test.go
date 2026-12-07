@@ -1,0 +1,115 @@
+package syncer
+
+import (
+	"context"
+	"sort"
+	"testing"
+	"time"
+
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/search"
+)
+
+// TestScale measures the bars of docs/spec/20 P2 on a 100,000-message mailbox: the initial sync rate, a keyword query
+// with two facets (p95 under 300 ms), the timeline's answer (under 200 ms), and the same searches with rules and lenses
+// in force. It needs the scale mailbox: `task seed:load`, then `task test:scale`. It is slow on purpose and is skipped
+// in -short runs.
+func TestScale(t *testing.T) {
+	if testing.Short() {
+		t.Skip("the scale mailbox takes minutes")
+	}
+	sy, f, pool := realFixture(t, "load")
+	ctx := context.Background()
+	var onServer int
+	for _, c := range unseenOnServer(t, pool, f.uid) {
+		onServer += int(c[0])
+	}
+	if onServer < 90000 {
+		t.Skipf("the load mailbox holds %d messages: run `task seed:load` first", onServer)
+	}
+
+	refs, err := sy.Discover(ctx, f.uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	added := 0
+	for _, r := range refs {
+		res, err := sy.SyncMailbox(ctx, f.uid, r.Name)
+		if err != nil {
+			t.Fatalf("%s: %v", r.Name, err)
+		}
+		added += res.Added
+	}
+	took := time.Since(start)
+	t.Logf("SYNC %d messages in %d folders in %s: %.0f messages/s with their text read (the bar is 300/s for the metadata pass alone)",
+		added, len(refs), took.Round(time.Millisecond), float64(added)/took.Seconds())
+	if added != onServer {
+		t.Errorf("indexed %d of the %d messages on the server", added, onServer)
+	}
+	if _, err := f.pool.Exec(ctx, "analyze"); err != nil {
+		t.Fatal(err)
+	}
+
+	svc := &search.Service{Users: f.users, Now: func() time.Time { return time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC) }}
+	const keywordTwoFacets = "budget in:INBOX has:attachment"
+	p95 := func(name string, q string, runs int) time.Duration {
+		var took []time.Duration
+		hits := 0
+		for i := 0; i < runs; i++ {
+			s := time.Now()
+			h, err := svc.Search(ctx, f.uid, q, 50)
+			took = append(took, time.Since(s))
+			if err != nil {
+				t.Fatalf("%s %q: %v", name, q, err)
+			}
+			hits = len(h)
+		}
+		sort.Slice(took, func(i, j int) bool { return took[i] < took[j] })
+		p := took[(len(took)*95)/100]
+		t.Logf("SEARCH %-28s %5d hits, p95 %s over %d runs", name+":", hits, p.Round(time.Millisecond), runs)
+		return p
+	}
+
+	bar := p95("keyword and two facets", keywordTwoFacets, 20)
+	if bar > 300*time.Millisecond {
+		t.Errorf("a keyword query with two facets takes p95 %s: the bar is 300 ms at 100,000 messages", bar)
+	}
+	p95("keyword, phrase", `"quarterly report" OR invoice`, 20)
+	p95("from: and a date", "from:alice after:2024-01-01", 20)
+	p95("body: (unindexed)", "body:invoice", 5)
+
+	// The timeline and the facets are what the scrubber and the rail wait for.
+	s := time.Now()
+	buckets, err := svc.Histogram(ctx, f.uid, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	histo := time.Since(s)
+	t.Logf("TIMELINE %d months, everything: %s (the bar is 200 ms for a jump)", len(buckets), histo.Round(time.Millisecond))
+	if histo > 200*time.Millisecond {
+		t.Errorf("the timeline takes %s: the bar is 200 ms", histo)
+	}
+	s = time.Now()
+	if _, err := svc.Facets(ctx, f.uid, keywordTwoFacets); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("FACETS for %q: %s", keywordTwoFacets, time.Since(s).Round(time.Millisecond))
+
+	// The same with the features that now run on every query: one rule, and a lens.
+	if _, err := svc.CreateRule(ctx, f.uid, "Large attachments", "size:>5MB"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CreateLens(ctx, f.uid, "This month", "newer:30d"); err != nil {
+		t.Fatal(err)
+	}
+	withRules := p95("with a rule and a lens", keywordTwoFacets, 20)
+	if withRules > 300*time.Millisecond {
+		t.Errorf("with a rule and a lens the query takes p95 %s: the bar is 300 ms", withRules)
+	}
+	s = time.Now()
+	lenses, err := svc.ListLenses(ctx, f.uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("LENSES %d lenses counted in %s (read every minute by the sidebar)", len(lenses), time.Since(s).Round(time.Millisecond))
+}

@@ -137,6 +137,20 @@ tasks:
       - sh -c 'set -a; . deploy/dev/.env; set +a; go run ./cmd/frk seed'
       - python3 -I deploy/dev/check.py --seeded
 
+  seed:load:
+    desc: Load 100,000 synthetic messages into the "load" dev mailbox, for the scale test (task test:scale). Takes a while.
+    deps: ["dev:up"]
+    cmds:
+      - sh -c 'set -a; . deploy/dev/.env; set +a; go run ./cmd/frk seed -users load=100000'
+
+  test:scale:
+    desc: Sync the 100,000-message "load" mailbox and time search, facets, the timeline, rules and lenses against the plan's bars
+    deps: ["db:up"]
+    env:
+      FRK_TEST_DATABASE_URL: "{{.TEST_DB_URL}}"
+    cmds:
+      - go test -count=1 -run TestScale -v -timeout 30m ./internal/syncer/
+
   db:up:
     desc: Start the dev/test Postgres 18 + pgvector on :55432
     deps: ["dev:setup"]

@@ -1,11 +1,14 @@
 package search
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/search/query"
 )
@@ -25,20 +28,118 @@ type Plan struct {
 // position, rather than matching nothing and looking like a search that found nothing.
 var notYet = map[string]string{
 	"bcc": "bcc:", "tag": "tag:", "cat": "cat:", "taxonomy": "taxonomy:", "bundle": "bundle:", "entity": "entity:",
-	"amount": "amount:", "currency": "currency:", "lang": "lang:", "thread": "thread:", "case": "case:", "lens": "lens:",
+	"amount": "amount:", "currency": "currency:", "lang": "lang:", "thread": "thread:", "case": "case:",
 	"near": "near:", "like": "like:", "dkim": "dkim:", "attachment": "attachment:", "filename": "filename:",
 }
 
 // specialUse are the folder kinds that in: accepts by name (05 §1).
 var specialUse = map[string]bool{"sent": true, "archive": true, "trash": true, "junk": true, "drafts": true, "flagged": true, "all": true}
 
+// Rule is an ignore rule as the planner reads it: the query it was written as, parsed.
+type Rule struct {
+	ID   int64
+	Name string
+	Root query.Node
+}
+
+// view says which messages a query looks at: the shown ones (every query, unless it asks otherwise), or only the hidden
+// ones (the Ignored view, 06 §8). A query asks for the Ignored view with a positive is:ignored or in:ignored.
+type view int
+
+const (
+	viewShown view = iota
+	viewIgnored
+)
+
+// viewOf reads which view a query is for.
+func viewOf(root query.Node) view {
+	if mentionsIgnored(root, true) {
+		return viewIgnored
+	}
+	return viewShown
+}
+
+// mentionsIgnored reports whether a query asks for the hidden messages: a positive is:ignored or in:ignored. With
+// anyPolarity, a negated one counts too (a rule may not use the term at all).
+func mentionsIgnored(root query.Node, positiveOnly bool) bool {
+	found := false
+	walk(root, false, func(n query.Node, negated bool) {
+		if f, ok := n.(*query.Field); ok && (f.Name == "is" || f.Name == "in") && strings.EqualFold(f.Value, "ignored") {
+			if !positiveOnly || !negated {
+				found = true
+			}
+		}
+	})
+	return found
+}
+
+// preferredFolder is the folder a positive in: term names, when it names one (not a kind of folder, and not "any"). It
+// is "" otherwise, which prefers nothing.
+func preferredFolder(root query.Node) string {
+	name := ""
+	walk(root, false, func(n query.Node, negated bool) {
+		f, ok := n.(*query.Field)
+		if !ok || negated || f.Name != "in" || name != "" {
+			return
+		}
+		if v := strings.ToLower(f.Value); v != "any" && v != "ignored" {
+			name = f.Value
+		}
+	})
+	return name
+}
+
+// walk visits every node of a query, telling the function whether it sits under a minus.
+func walk(n query.Node, negated bool, fn func(query.Node, bool)) {
+	if n == nil {
+		return
+	}
+	fn(n, negated)
+	switch n := n.(type) {
+	case *query.Not:
+		walk(n.Child, !negated, fn)
+	case *query.Group:
+		walk(n.Child, negated, fn)
+	case *query.And:
+		for _, c := range n.Children {
+			walk(c, negated, fn)
+		}
+	case *query.Or:
+		for _, c := range n.Children {
+			walk(c, negated, fn)
+		}
+	}
+}
+
+// ValidateRule checks a rule the person has written: it must compile, and it must not refer to the hidden messages
+// at all (a rule is what hides them, so it cannot depend on what is hidden).
+func ValidateRule(root query.Node, now time.Time) error {
+	if mentionsIgnored(root, false) {
+		return &query.Error{Msg: "a rule cannot use is:ignored or in:ignored: a rule is what hides mail"}
+	}
+	// What a rule hides must not change because a lens was edited somewhere else.
+	lensed := false
+	walk(root, false, func(n query.Node, _ bool) {
+		if f, ok := n.(*query.Field); ok && f.Name == "lens" {
+			lensed = true
+		}
+	})
+	if lensed {
+		return &query.Error{Msg: "a rule cannot refer to a lens: write out what it should match"}
+	}
+	_, _, err := whereOf(root, now, scope{}, viewShown)
+	return err
+}
+
 // compile plans a query: a statement that returns the matching messages, best match first, and at most limit of
-// them. The limit is the last parameter.
-func compile(q query.Query, now time.Time, limit int) (Plan, error) {
-	where, c, err := whereOf(q.Root, now)
+// them. The limit is the last parameter. rules are the active ignore rules, which hide what they match.
+func compile(q query.Query, now time.Time, limit int, sc scope) (Plan, error) {
+	where, c, err := whereOf(q.Root, now, sc, viewOf(q.Root))
 	if err != nil {
 		return Plan{}, err
 	}
+	// The copy shown is the one in the folder the query asks for, when it asks for one; else the inbox's, else the newest.
+	prefer := c.arg(preferredFolder(q.Root))
 	rank := "0::real"
 	if len(c.words) > 0 {
 		joined := c.arg(strings.Join(c.words, " "))
@@ -46,36 +147,158 @@ func compile(q query.Query, now time.Time, limit int) (Plan, error) {
 			"ts_rank_cd(c.tsv_exact, websearch_to_tsquery('simple', unaccent(%s))))::real", joined, joined)
 	}
 	sql := fmt.Sprintf(`select c.id, c.subject, c.from_name, c.from_addr, c.sent_at, c.received_at, c.snippet, c.has_attachments,
-  loc.mailbox, loc.uid, %s as rank
+  loc.mailbox, loc.uid, loc.uidvalidity, loc.flags, %s as rank
 from contents c
 join lateral (
-  select m.name as mailbox, l.uid
+  select m.name as mailbox, l.uid, l.uidvalidity, l.flags
   from message_locations l join mailboxes m on m.id = l.mailbox_id
   where l.content_id = c.id and l.expunged_at is null and not m.excluded
-  order by m.name = 'INBOX' desc, l.internal_date desc
+  order by upper(m.name) = upper(%s) desc, m.name = 'INBOX' desc, l.internal_date desc
   limit 1
 ) loc on true
 where %s
 order by rank desc, c.received_at desc, c.id desc
-limit %s`, rank, where, c.arg(int64(limit)))
+limit %s`, rank, prefer, where, c.arg(int64(limit)))
 	return Plan{SQL: sql, Args: c.args}, nil
 }
 
-// whereOf compiles the condition of a query over the candidate messages (aliased c). A nil root matches everything.
-func whereOf(root query.Node, now time.Time) (string, *compiler, error) {
-	c := &compiler{now: now}
-	if root == nil {
-		return "true", c, nil
+// whereOf compiles the condition of a query over the candidate messages (aliased c), with the visibility its view
+// calls for added. A nil root matches everything the view shows. It returns the compiler, so that the caller can add
+// more parameters to the same statement.
+func whereOf(root query.Node, now time.Time, sc scope, v view) (string, *compiler, error) {
+	c := &compiler{now: now, sc: sc, view: v}
+	where := "true"
+	if root != nil {
+		w, err := c.node(root)
+		if err != nil {
+			return "", c, err
+		}
+		where = w
 	}
-	where, err := c.node(root)
-	return where, c, err
+	vis, err := c.visibility()
+	if err != nil {
+		return "", c, err
+	}
+	return "(" + where + ") and " + vis, c, nil
 }
 
+// visibility is the condition that keeps hidden messages out of a shown view, and keeps only the hidden ones in the
+// Ignored view. It is the one place the hiding rule of 06 §8 is written: a message is hidden when it has a manual
+// ignore or matches an active rule, unless it has an exception.
+func (c *compiler) visibility() (string, error) {
+	hidden, err := c.hidden()
+	if err != nil {
+		return "", err
+	}
+	if c.view == viewIgnored {
+		return hidden, nil
+	}
+	return "not " + hidden, nil
+}
+
+// hidden is the condition that a message is hidden.
+func (c *compiler) hidden() (string, error) {
+	parts := []string{"exists (select 1 from suppressions sg where sg.content_id = c.id and sg.kind = 'ignored')"}
+	ruleCond, err := c.anyRule(c.sc.rules)
+	if err != nil {
+		return "", err
+	}
+	if ruleCond != "" {
+		parts = append(parts, ruleCond)
+	}
+	return fmt.Sprintf("((%s) and not exists (select 1 from suppressions sx where sx.content_id = c.id and sx.kind = 'rehabilitated'))",
+		strings.Join(parts, " or ")), nil
+}
+
+// anyRule is the condition that a message matches one of the rules, or "" when there are none.
+func (c *compiler) anyRule(rules []Rule) (string, error) {
+	if len(rules) == 0 {
+		return "", nil
+	}
+	parts := make([]string, 0, len(rules))
+	c.quiet++ // what a rule matches does not rank the results
+	defer func() { c.quiet-- }()
+	for _, r := range rules {
+		w, err := c.node(r.Root)
+		if err != nil {
+			return "", fmt.Errorf("search: rule %q: %w", r.Name, err)
+		}
+		parts = append(parts, "("+w+")")
+	}
+	return strings.Join(parts, " or "), nil
+}
+
+// reason is why a message is hidden: by hand, by the rules that match it, or both.
+type reason struct {
+	Manual bool
+	Rules  []string
+}
+
+// reasons says, for each message in ids, why it is hidden: a manual ignore, and the active rules that match it. A
+// message that is not hidden has no entry.
+func (s *Service) reasons(ctx context.Context, pool *pgxpool.Pool, rules []Rule, ids []int64) (map[int64]reason, error) {
+	out := map[int64]reason{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := pool.Query(ctx, "select content_id from suppressions where kind = 'ignored' and content_id = any($1::bigint[])", ids)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		r := out[id]
+		r.Manual = true
+		out[id] = r
+	}
+	rows.Close()
+	for _, rule := range rules {
+		c := &compiler{now: s.clock(), view: viewShown}
+		w, err := c.node(rule.Root)
+		if err != nil {
+			return nil, err
+		}
+		q := fmt.Sprintf("select c.id from contents c where c.id = any($%d::bigint[]) and (%s)", len(c.args)+1, w)
+		rows, err := pool.Query(ctx, q, append(c.args, ids)...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			r := out[id]
+			r.Rules = append(r.Rules, rule.Name)
+			out[id] = r
+		}
+		rows.Close()
+	}
+	return out, nil
+}
+
+// compiler holds the parameters of one statement while its conditions are written.
 type compiler struct {
 	now     time.Time
 	args    []any
 	words   []string // the positive text terms, for ranking
 	negated int      // how deep the walk is inside a minus: words there do not rank
+	quiet   int      // how deep the walk is inside a rule: words there do not rank either
+	sc      scope    // the rules and lenses the query is planned against
+	view    view
+	lensing []string // the lenses being expanded, innermost last: how a cycle is told
+}
+
+// scope is what a query is planned against besides its own text: the ignore rules that hide mail, and the lenses it may
+// refer to (lens:"VIPs"), by lower-case name.
+type scope struct {
+	rules  []Rule
+	lenses map[string]query.Node
 }
 
 func (c *compiler) arg(v any) string {
@@ -137,7 +360,7 @@ func (c *compiler) text(n *query.Text) (string, error) {
 	if n.Quoted {
 		value = `"` + strings.ReplaceAll(value, `"`, "") + `"`
 	}
-	if c.negated == 0 {
+	if c.negated == 0 && c.quiet == 0 {
 		c.words = append(c.words, value)
 	}
 	a := c.arg(value)
@@ -166,6 +389,8 @@ func (c *compiler) field(n *query.Field) (string, error) {
 		return fmt.Sprintf("c.list_id ilike %s", c.arg("%"+escapeLike(n.Value)+"%")), nil
 	case "in":
 		return c.in(n)
+	case "lens":
+		return c.lens(n)
 	case "is":
 		return c.is(n)
 	case "has":
@@ -218,10 +443,14 @@ func (c *compiler) in(n *query.Field) (string, error) {
 	if v == "any" {
 		return "true", nil
 	}
+	if v == "ignored" {
+		return c.hidden()
+	}
 	// A parameter is only made for the condition that uses it: an unused one cannot be typed by Postgres.
+	// A kind of folder (in:archive) is the folder with that special use, or one called that; a name is the name.
 	var cond string
 	if specialUse[v] {
-		cond = fmt.Sprintf("m2.special_use = %s", c.arg(v))
+		cond = fmt.Sprintf("(m2.special_use = %s or upper(m2.name) = upper(%s))", c.arg(v), c.arg(n.Value))
 	} else {
 		cond = fmt.Sprintf("upper(m2.name) = upper(%s)", c.arg(n.Value))
 	}
@@ -232,6 +461,9 @@ func (c *compiler) in(n *query.Field) (string, error) {
 // is: the states the server knows. Read state is the app's own (G-03a) and is not built, so is:unread is refused.
 func (c *compiler) is(n *query.Field) (string, error) {
 	v := strings.ToLower(n.Value)
+	if v == "ignored" {
+		return c.hidden()
+	}
 	if v == "unread" || v == "read" {
 		return "", &query.Error{At: n.At, Msg: "is:" + v + " needs the app's own read state, which is not built yet"}
 	}

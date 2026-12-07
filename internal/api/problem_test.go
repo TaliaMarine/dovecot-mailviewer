@@ -2,6 +2,9 @@ package api
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -58,5 +61,20 @@ func TestDownloadTypeNeverLetsABrowserRenderAnAttachment(t *testing.T) {
 		if got := downloadType(in); got != want {
 			t.Errorf("downloadType(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// A request the client gave up on is not a server error: nobody is waiting for the answer, and it must not be logged
+// as one.
+func TestAClientThatWentAwayIsNotAServerError(t *testing.T) {
+	var logged strings.Builder
+	log := slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	err := mapError(log, fmt.Errorf("sync: %w", context.Canceled))
+	var p *Problem
+	if !errors.As(err, &p) || p.Status != 499 {
+		t.Fatalf("got %v, want a 499 problem", err)
+	}
+	if strings.Contains(logged.String(), "level=ERROR") {
+		t.Fatalf("logged as an error: %s", logged.String())
 	}
 }

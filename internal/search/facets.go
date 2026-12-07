@@ -87,10 +87,15 @@ func (s *Service) Facets(ctx context.Context, userID int64, text string) (Facets
 	if err != nil {
 		return out, err
 	}
+	sc, err := s.scope(ctx, userID)
+	if err != nil {
+		return out, err
+	}
+	v := viewOf(root)
 	now := s.clock()
 
 	// Total.
-	where, c, err := whereOf(root, now)
+	where, c, err := whereOf(root, now, sc, v)
 	if err != nil {
 		return out, err
 	}
@@ -99,7 +104,7 @@ func (s *Service) Facets(ctx context.Context, userID int64, text string) (Facets
 	}
 
 	// Folders, without the query's own in: terms.
-	where, c, err = whereOf(without(root, isTerm("in")), now)
+	where, c, err = whereOf(without(root, isTerm("in")), now, sc, v)
 	if err != nil {
 		return out, err
 	}
@@ -127,7 +132,7 @@ group by m.name, m.special_use order by m.name`, c.args...)
 	}
 
 	// Attachments, without the query's own has: terms.
-	where, c, err = whereOf(without(root, isTerm("has")), now)
+	where, c, err = whereOf(without(root, isTerm("has")), now, sc, v)
 	if err != nil {
 		return out, err
 	}
@@ -145,11 +150,15 @@ func (s *Service) Histogram(ctx context.Context, userID int64, text string) ([]B
 	if err != nil {
 		return nil, err
 	}
-	where, c, err := whereOf(without(root, dateTerms), s.clock())
+	pool, err := s.Users.For(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	pool, err := s.Users.For(ctx, userID)
+	sc, err := s.scope(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	where, c, err := whereOf(without(root, dateTerms), s.clock(), sc, viewOf(root))
 	if err != nil {
 		return nil, err
 	}

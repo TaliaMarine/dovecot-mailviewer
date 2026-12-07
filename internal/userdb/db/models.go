@@ -6,7 +6,16 @@ package db
 
 import (
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+type Activity struct {
+	ID     int64
+	At     time.Time
+	Kind   string
+	Detail []byte
+}
 
 type Content struct {
 	ID             int64
@@ -37,9 +46,26 @@ type Content struct {
 	TsvExact       interface{}
 }
 
+type IgnoreRule struct {
+	ID        int64
+	Name      string
+	QueryText string
+	Active    bool
+	CreatedAt time.Time
+}
+
 type ImageSender struct {
 	Address   string
 	CreatedAt time.Time
+}
+
+type Lense struct {
+	ID           int64
+	Name         string
+	QueryText    string
+	CreatedAt    time.Time
+	LastViewedAt *time.Time
+	LastCount    pgtype.Int4
 }
 
 type Mailbox struct {
@@ -74,5 +100,11 @@ type MessageLocation struct {
 
 type Owner struct {
 	UserID    int64
+	CreatedAt time.Time
+}
+
+type Suppression struct {
+	ContentID int64
+	Kind      string
 	CreatedAt time.Time
 }

@@ -624,3 +624,8 @@ func (s *Service) Attachment(ctx context.Context, userID int64, id string, index
 	}
 	return a, data, nil
 }
+
+// DecodeID reads an id made by EncodeID: the mailbox, the UIDVALIDITY and the UID of the message's copy.
+func DecodeID(id string) (mailbox string, validity, uid uint32, err error) {
+	return decodeID(id)
+}

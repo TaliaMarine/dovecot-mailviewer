@@ -7,6 +7,7 @@ package search
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,7 +36,13 @@ type Hit struct {
 	HasAttachments bool
 	Mailbox        string
 	UID            uint32
-	Rank           float32
+	UIDValidity    uint32
+	// The copy's state, as the server last reported it.
+	Seen, Flagged, Answered bool
+	// Why the message is hidden, for the Ignored view: by hand, and the names of the rules that match it.
+	IgnoredByHand bool
+	IgnoredBy     []string
+	Rank          float32
 }
 
 // Service searches the indexes of users.
@@ -63,11 +70,15 @@ func (s *Service) Search(ctx context.Context, userID int64, text string, limit i
 	if err != nil {
 		return nil, err
 	}
-	plan, err := compile(q, s.clock(), limit)
+	pool, err := s.Users.For(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	pool, err := s.Users.For(ctx, userID)
+	sc, err := s.scope(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := compile(q, s.clock(), limit, sc)
 	if err != nil {
 		return nil, err
 	}
@@ -79,13 +90,17 @@ func (s *Service) Search(ctx context.Context, userID int64, text string, limit i
 	out := []Hit{}
 	for rows.Next() {
 		var h Hit
-		var uid int64
+		var uid, validity int64
 		var fromName, fromAddr, snippet *string
+		var flags []string
 		if err := rows.Scan(&h.ID, &h.Subject, &fromName, &fromAddr, &h.SentAt, &h.ReceivedAt, &snippet, &h.HasAttachments,
-			&h.Mailbox, &uid, &h.Rank); err != nil {
+			&h.Mailbox, &uid, &validity, &flags, &h.Rank); err != nil {
 			return nil, err
 		}
-		h.UID = uint32(uid)
+		h.UID, h.UIDValidity = uint32(uid), uint32(validity)
+		h.Seen = slices.Contains(flags, `\Seen`)
+		h.Flagged = slices.Contains(flags, `\Flagged`)
+		h.Answered = slices.Contains(flags, `\Answered`)
 		if fromName != nil {
 			h.FromName = *fromName
 		}
@@ -97,5 +112,23 @@ func (s *Service) Search(ctx context.Context, userID int64, text string, limit i
 		}
 		out = append(out, h)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// The Ignored view says why each message is hidden. Shown mail has no reasons to give.
+	if viewOf(q.Root) == viewIgnored && len(out) > 0 {
+		ids := make([]int64, len(out))
+		for i, h := range out {
+			ids[i] = h.ID
+		}
+		why, err := s.reasons(ctx, pool, sc.rules, ids)
+		if err != nil {
+			return nil, err
+		}
+		for i := range out {
+			out[i].IgnoredByHand = why[out[i].ID].Manual
+			out[i].IgnoredBy = why[out[i].ID].Rules
+		}
+	}
+	return out, nil
 }

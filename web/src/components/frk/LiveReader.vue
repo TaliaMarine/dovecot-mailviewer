@@ -8,8 +8,18 @@ import { useMailFrame } from '@/composables/useMailFrame'
 import { describe, type Problem } from '@/api/problems'
 import type { MessageDetail } from '@/composables/useLiveMail'
 
-const props = defineProps<{ message: MessageDetail | null; loading: boolean; error: Problem | null; showBack: boolean; imageError?: Problem | null }>()
-const emit = defineEmits<{ back: []; loadImages: []; trustSender: [address: string]; forgetSender: [address: string] }>()
+const props = defineProps<{
+  message: MessageDetail | null
+  loading: boolean
+  error: Problem | null
+  showBack: boolean
+  imageError?: Problem | null
+  /** The message is hidden (06 §8), and by what, when the server said. */
+  hidden?: boolean
+  hiddenBy?: string
+  ignoreError?: Problem | null
+}>()
+const emit = defineEmits<{ back: []; loadImages: []; trustSender: [address: string]; forgetSender: [address: string]; ignore: []; restore: [] }>()
 
 const { setFrame, hoverUrl, frameHeight, onLoad } = useMailFrame({ navigate: true })
 // The frame may only reach the image proxy, and only when the server proxied images in this very message.
@@ -51,6 +61,19 @@ const shown = computed(() => (props.message?.attachments ?? []).filter((a) => !a
           · <a class="link" :href="sourceHref" download="message.eml">Download source</a>
         </p>
       </header>
+
+      <div v-if="hidden" class="notice calm" role="status">
+        <p>
+          Hidden from search, counts and the folders{{ hiddenBy ? `, ${hiddenBy}` : '' }}. It is kept, and shows again when you choose.
+        </p>
+        <p class="actions">
+          <button type="button" class="act" @click="emit('restore')">Show it again</button>
+        </p>
+      </div>
+      <p v-else class="actions">
+        <button type="button" class="act" @click="emit('ignore')">Ignore this message</button>
+      </p>
+      <p v-if="ignoreError" class="problem inline" role="alert">{{ describe(ignoreError) }}</p>
 
       <div v-if="message.remote_images_blocked > 0" class="notice" role="status">
         <p>

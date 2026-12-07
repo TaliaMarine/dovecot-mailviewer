@@ -10,6 +10,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/auth"
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/mailbox"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/search"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/search/query"
 )
@@ -85,6 +86,12 @@ type SearchHit struct {
 	HasAttachments bool         `json:"has_attachments"`
 	Mailbox        string       `json:"mailbox" example:"INBOX" doc:"The folder to open the message from."`
 	UID            uint32       `json:"uid" doc:"The message's UID in that folder."`
+	MessageID      string       `json:"message_id" doc:"The id that GET /messages/{id} takes, to open the message."`
+	Seen           bool         `json:"seen" doc:"The server's \\Seen flag. Reading in this app never changes it."`
+	Flagged        bool         `json:"flagged"`
+	Answered       bool         `json:"answered"`
+	IgnoredByHand  bool         `json:"ignored_by_hand,omitempty" doc:"Hidden by a manual ignore. Set only in the Ignored view."`
+	IgnoredBy      []string     `json:"ignored_by,omitempty" doc:"Names of the rules that hide this message. Set only in the Ignored view."`
 	Rank           float32      `json:"rank" doc:"How well it matches. Higher is better."`
 }
 
@@ -129,6 +136,9 @@ func registerSearch(api huma.API, svc SearchService, log *slog.Logger) {
 				ID: h.ID, Subject: h.Subject, From: SearchPerson{Name: h.FromName, Address: h.FromAddr}, SentAt: h.SentAt,
 				ReceivedAt: h.ReceivedAt, Snippet: h.Snippet, HasAttachments: h.HasAttachments, Mailbox: h.Mailbox,
 				UID: h.UID, Rank: h.Rank,
+				MessageID: mailbox.EncodeID(h.Mailbox, h.UIDValidity, h.UID),
+				Seen:      h.Seen, Flagged: h.Flagged, Answered: h.Answered,
+				IgnoredByHand: h.IgnoredByHand, IgnoredBy: h.IgnoredBy,
 			})
 		}
 		return out, nil

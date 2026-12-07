@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -100,6 +101,12 @@ func mapError(log *slog.Logger, err error) error {
 	case errors.As(err, &ce):
 		log.Warn("mail server unreachable", "error", err)
 		return problem(http.StatusBadGateway, "mailbox-unreachable", "Can't reach the mail server. Try again in a moment.")
+	}
+	if errors.Is(err, context.Canceled) {
+		// The person went away, or the page moved on, while the answer was being made. Nobody is waiting for it, so it
+		// is not an error (499 is the usual code for it).
+		log.Debug("request cancelled", "error", err)
+		return problem(499, "cancelled", "The request was cancelled.")
 	}
 	log.Error("unhandled error", "error", err)
 	return problem(http.StatusInternalServerError, "internal", "Something went wrong.")

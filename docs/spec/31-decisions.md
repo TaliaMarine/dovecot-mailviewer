@@ -191,4 +191,51 @@ Decisions made while building `deploy/dev`. They are choices of tooling, not pro
 | OPS-4 | The container image is distroless static, non-root (65532), with one binary and a `HEALTHCHECK` that is the binary itself. It is run read-only, without capabilities and with no new privileges. `task image:check` proves those properties on a running container, including the process's real uid and capabilities, an empty `docker diff`, no secret in debug logs, clean exit on SIGTERM, and a refusal to start without a good master key. The server checks the master key before it touches the database. | The properties are claims until something fails when they stop being true. The key check moved earlier because the image check found that a missing key was reported only after the database connection and migrations. |
 | OPS-5 | The restore drill (`task drill:restore`) restores a dump into a fresh database and proves it matches, that the master key opens every stored secret, that the app starts on it with migrations off, that a wrong key is refused, and that rotation works on the restored real data. It fails on a database with no stored mailbox password. The recovery from a lost master key (`frk keys reset`) is not built. | A backup is only a backup once a restore has been seen to work, and the key is part of it. |
 
+## Search screen (P2)
+
+| Ref | Decision | Why |
+|---|---|---|
+| UI-1 | The search runs when the person presses Enter, not as they type. A refusal from the server is shown under the box, with its character position. | A half-typed query would hit the server and the screen with results that mean nothing yet. The server's own words say where a query went wrong. |
+| UI-2 | While a search is on, the facet rail replaces the folder list, and the timeline sits above the results. Choosing a folder or an attachment filter edits the query; a timeline bar sets `date:yyyy-mm`. | The facets are where the matching mail is; the folders come back when the search is cleared. The query is the only state, so every control is the same text edit. |
+| UI-3 | The timeline is one series in the accent colour with no legend (its heading names it). Bars are capped at 24 px with a 2 px gap; the peak month is labelled; months with no mail are skipped by the arrow keys; a table of counts sits under it. | The skill's chart rules (one series, selective labels, a table view). Dragging to scrub is not built: a click chooses a month, and the keyboard moves between months. |
+| UI-4 | The query lives in the address (`?q=`), so reload and back restore it. A query in the address is not run a second time if a search has already started. | The address is the state people expect to keep. The second run came from the folder load finishing after the person had searched, and it superseded their search (found by an end-to-end test that failed in the full run only). |
+| ERR-1 | A request that the client abandons is answered with 499 and logged at debug level, not as an internal error. | The page moves on all the time; those were logged as errors and returned 500 to nobody. |
+
+Open items from this screen are recorded under DISC-1 below.
+
+## Ignore, implementation (P2)
+
+Decided while building 06 §8. IGN-1 to IGN-5 above are the product decisions; these are how they are built.
+
+| Ref | Decision | Why |
+|---|---|---|
+| IGN-6 | Rules are evaluated when a query runs, not stored as a materialised suppression table. The table holds only the manual ignores and the exceptions. A rule therefore applies to history and new mail alike, and deleting it un-hides exactly what it hid. | Nothing to keep in step. The spec's incremental table (03 §7) is the option to take when the 100,000-message measurement asks for it. |
+| IGN-7 | One predicate in the planner decides visibility (`visibility`, plan.go): hidden means a manual ignore or a matching active rule, unless there is an exception. Every query, count, facet and timeline adds it. `is:ignored` and `in:ignored` switch a query to the hidden view. | The choke point of 06 §8, written once. A test removes it and four tests fail. |
+| IGN-8 | A rule may not use `is:ignored` or `in:ignored`, and is refused with the reason. | A rule is what hides mail; it cannot depend on what is hidden. |
+| IGN-9 | Restoring a message that a rule still matches creates an exception. Ignoring a message again removes the exception. | A restore that the rule immediately undid would be a button that does nothing. |
+| IGN-10 | Folder lists are filtered by a lookup into the index (`in:ignored in:<folder>`), with no change to the IMAP read. The copy shown for a message in two folders is the copy of the folder the query names. | A hidden message must not stay in its folder, and the folder's own list needs to know which copies to drop. Only 200 hidden messages per folder are looked up; beyond that they show. |
+| IGN-11 | A kind of folder (`in:archive`) matches the folder with that special use, or one called that. | A folder called Archive that is not flagged was not found. |
+| IGN-12 | Every ignore, restore, rule creation and rule deletion is written to the user's own `activity` table (in their database), with the rule's query and the counts. | 06 §8 asks for an activity log the person owns. Nothing is written to the control database. |
+| IGN-13 | The Ignored view is the only place that shows hidden counts. The rail and the results show nothing about hidden mail except inside that view. | IGN-4. |
+
+Not built yet: `include:ignored` (05 §9), `ignored:rule:<name>` and `is:rehabilitated`, editing a rule (its preview repeats for the changed matches), lenses, reports, AI, MCP and exports, which must all honour the same visibility when they exist. The live folder list (IMAP) is filtered only by the lookup in IGN-10, and only up to 200 hidden messages per folder.
+
+## Disconnect
+
+| Ref | Decision | Why |
+|---|---|---|
+| DISC-1 | Disconnecting the mailbox keeps the index. Search keeps answering from it. | Decided by the person: "Keep". The index is their data and rebuilding it costs a full sync. |
+
+## Lenses (P2)
+
+| Ref | Decision | Why |
+|---|---|---|
+| LENS-1 | A lens is a name and a query, nothing more yet. Its count, what is new and its sparkline are worked out when asked for, through the same planner as a search. | A lens that is only its query cannot go stale, and it shows exactly what the planner shows: ignored mail is never in a count. The spec's compiled Go predicate with live updates (05 §6) is an optimisation for later; counts are read again every minute. |
+| LENS-2 | Opening a lens puts its query text in the search box and runs it. A lens is referred to by name in another (`lens:"Acme"`, without regard to case), and a lens that refers back to itself, directly or through others, is refused with the chain (`a → b → a`). | The query stays visible and editable (00 §3). Cycles are found where the lens is saved, and again where it is planned, so a refused edit changes nothing. |
+| LENS-3 | A lens may not show hidden mail (`is:ignored` and `in:ignored` are refused), and an ignore rule may not refer to a lens. | 05 §9: lenses never include ignored mail unless they say so, and `include:ignored` is not built. What a rule hides must not change because a lens was edited elsewhere. |
+| LENS-4 | "New" counts the messages that arrived after the lens was last looked at. Making a lens, or opening it, counts as looking. The sparkline is arrivals per week over the last 12 weeks, this week last, by the arrival date. | Arrival is always present; the Date header is not. |
+| LENS-5 | Of the spec's eight templates, three are offered: Attachments this month, Large mail, and Flagged (a simple one added here). The others (Needs reply, Waiting on others, VIPs, Receipts, Security alerts, Newsletters I never open) need reply tracking, VIPs or bundles, which do not exist. A test makes every offered template and counts it. | A template that cannot work must not be offered. |
+| LENS-6 | A lens that cannot be planned (it refers to a lens that was deleted or renamed) is listed with its reason and zero counts, and the others are unaffected. | One broken lens must not hide all the rest. |
+
+Not built: the lens diff ("12 new since Tuesday · 3 left the lens", which needs a snapshot of who was in the lens), presentation (sort, grouping, icon, colour), pinning and ordering, notifications, counts that update as mail arrives (the watcher and SSE do not exist), and a screen to rename a lens or change its query (the API does both).
 

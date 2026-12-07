@@ -64,3 +64,17 @@ if [ ! -f dovecot/passwd ]; then
   mv dovecot/passwd.new dovecot/passwd
   echo "created dovecot/passwd"
 fi
+
+# A mailbox for scale tests: a Dovecot login only, with no Authentik user, filled by `task seed:load`. It is added to
+# existing checkouts too, and leaves alice, bob and carol (and the exact counts the tests assert) alone.
+if ! grep -q '^DEV_IMAP_LOAD=' .env; then
+  echo "DEV_IMAP_LOAD=$(openssl rand -hex 12)" >> .env
+  echo "added DEV_IMAP_LOAD to .env"
+fi
+if ! grep -q '^load@franking.test:' dovecot/passwd; then
+  # shellcheck disable=SC1091
+  . ./.env
+  hash=$(docker run --rm --entrypoint doveadm "$DOVECOT_IMAGE" pw -s SHA512-CRYPT -p "$DEV_IMAP_LOAD" | tr -d '\r\n')
+  printf 'load@franking.test:%s\n' "$hash" >> dovecot/passwd
+  echo "added load@franking.test to dovecot/passwd"
+fi

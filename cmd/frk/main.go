@@ -199,6 +199,8 @@ func serve() error {
 	var mailSvc *mailbox.Service
 	var syncControl api.SyncService
 	var searchSvc api.SearchService
+	var ignoreSvc api.IgnoreService
+	var lensSvc api.LensService
 	if cfg.HasRole(config.RoleAPI) || cfg.HasRole(config.RoleWorker) {
 		if cfg.IMAPAddr == "" {
 			return errors.New("FRK_IMAP_ADDR is not set: the app needs the Dovecot IMAPS address, for example mail.example:993")
@@ -251,7 +253,8 @@ func serve() error {
 		syncControl = syncer.Control{Syncer: sy, Client: jobClient}
 	}
 	if authSvc != nil {
-		searchSvc = &search.Service{Users: users}
+		ss := &search.Service{Users: users}
+		searchSvc, ignoreSvc, lensSvc = ss, ss, ss
 	}
 
 	var web *webui.Handler
@@ -276,6 +279,8 @@ func serve() error {
 			Mail:           mailSvc,
 			Sync:           syncControl,
 			Search:         searchSvc,
+			Ignore:         ignoreSvc,
+			Lenses:         lensSvc,
 			Limiter:        httpx.NewLimiter(cfg.RateLimitRPS, cfg.RateLimitBurst),
 			AuthLimiter:    authLimiter, // sign-in is rare: a script hammering it is not a person
 			TrustedProxies: proxies,

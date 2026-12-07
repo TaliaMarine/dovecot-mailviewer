@@ -16,6 +16,8 @@ export interface LiveRow extends ListRow {
   seen: boolean
   flagged: boolean
   answered: boolean
+  /** Why the message is hidden, in words, when it is: set for the hits of the Ignored view only. */
+  hiddenBy?: string
 }
 
 const PAGE = 100

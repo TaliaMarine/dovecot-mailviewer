@@ -29,6 +29,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ignore/messages/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Hide one message
+         * @description The message stays hidden until it is restored, whatever the rules do.
+         */
+        put: operations["ignore-message"];
+        post?: never;
+        /**
+         * Show a hidden message again
+         * @description Takes the message's manual ignore away. If a rule still matches it, the restore is an exception, which the rule does not undo.
+         */
+        delete: operations["restore-message"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ignore/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The ignore rules, and what each matches */
+        get: operations["list-ignore-rules"];
+        put?: never;
+        /**
+         * Make a rule apply
+         * @description From now on the rule hides what it matches, the history included. Preview it first.
+         */
+        post: operations["create-ignore-rule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ignore/rules/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What a rule would hide, before it applies
+         * @description Nothing is changed. Creating the rule is a separate request, which the person makes after seeing this.
+         */
+        post: operations["preview-ignore-rule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ignore/rules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a rule
+         * @description What the rule hid comes back, except what is ignored by hand or was restored as an exception. The counts before and after are returned.
+         */
+        delete: operations["delete-ignore-rule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/image-senders": {
         parameters: {
             query?: never;
@@ -59,6 +144,85 @@ export interface paths {
         post?: never;
         /** Stop loading remote images automatically for this sender */
         delete: operations["forget-image-sender"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lenses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The lenses, each with what it shows now
+         * @description Counts are worked out when asked for, through the same planner as a search, so they never include ignored mail.
+         */
+        get: operations["list-lenses"];
+        put?: never;
+        /** Save a query as a lens */
+        post: operations["create-lens"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lenses/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lenses to start from */
+        get: operations["list-lens-templates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lenses/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a lens */
+        delete: operations["delete-lens"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename a lens or change its query
+         * @description A lens that refers to this one by its old name shows a problem until it is changed.
+         */
+        patch: operations["update-lens"];
+        trace?: never;
+    };
+    "/lenses/{id}/viewed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Note that the lens has been looked at
+         * @description What is new in the lens is counted from now on. Returns the lens as it is after that.
+         */
+        post: operations["view-lens"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -367,6 +531,36 @@ export interface components {
             /** Format: date-time */
             verified_at?: string;
         };
+        CreateRuleInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/CreateRuleInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description What to call the rule. The query is used when empty. */
+            name?: string;
+            /** @description The rule, in the search language. Preview it first. */
+            query: string;
+        };
+        DeletedOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/DeletedOutputBody.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: int64
+             * @description Messages in the Ignored view after.
+             */
+            hidden_after: number;
+            /**
+             * Format: int64
+             * @description Messages in the Ignored view before the rule went.
+             */
+            hidden_before: number;
+        };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
             location?: string;
@@ -461,6 +655,93 @@ export interface components {
             readonly $schema?: string;
             /** @description Oldest month first. Months with no matching mail are left out. */
             buckets: components["schemas"]["HistogramBucket"][];
+        };
+        IgnoreRule: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/IgnoreRule.json
+             */
+            readonly $schema?: string;
+            active: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description Live messages the rule matches, hidden or not.
+             */
+            matches: number;
+            name: string;
+            /** @description The rule, in the search language. It is what the rule matches. */
+            query: string;
+        };
+        Lens: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/Lens.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: int64
+             * @description Messages the lens shows now. Ignored mail is never counted.
+             */
+            count: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            last_viewed_at?: string;
+            name: string;
+            /**
+             * Format: int64
+             * @description Of those, the ones that arrived since the lens was last looked at.
+             */
+            new: number;
+            /** @description Why the lens cannot be counted, when it cannot: it refers to a lens that is gone, say. */
+            problem?: string;
+            /** @description The lens, in the search language. Opening the lens runs it. */
+            query: string;
+            /** @description Arrivals per week over the last 12 weeks, the oldest week first. */
+            weeks: number[];
+        };
+        LensCreateInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/LensCreateInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description What the lens is called. Other lenses refer to it by this name, without regard to case. */
+            name: string;
+            /** @description What the lens shows, in the search language. */
+            query: string;
+        };
+        LensPatchInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/LensPatchInputBody.json
+             */
+            readonly $schema?: string;
+            name?: string;
+            query?: string;
+        };
+        LensTemplate: {
+            name: string;
+            query: string;
+        };
+        LensesOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/LensesOutputBody.json
+             */
+            readonly $schema?: string;
+            lenses: components["schemas"]["Lens"][];
         };
         MailboxInfo: {
             delimiter?: string;
@@ -595,7 +876,65 @@ export interface components {
             /** @example Franking */
             name: string;
         };
+        PreviewInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/PreviewInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description The rule to preview, in the search language. */
+            query: string;
+        };
+        PreviewOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/PreviewOutputBody.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: int64
+             * @description Shown messages this rule would hide, when it is made to apply.
+             */
+            count: number;
+            /** @description The folders they are in. */
+            mailboxes: string[];
+            /** @description Up to 20 of them, newest first. */
+            sample: components["schemas"]["PreviewSample"][];
+        };
+        PreviewPerson: {
+            address?: string;
+            name?: string;
+        };
+        PreviewSample: {
+            from: components["schemas"]["PreviewPerson"];
+            /** Format: date-time */
+            received_at: string;
+            subject: string;
+        };
+        RestoredOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/RestoredOutputBody.json
+             */
+            readonly $schema?: string;
+            /** @description The message is shown because of an exception: a rule still matches it. */
+            exception: boolean;
+        };
+        RulesOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/RulesOutputBody.json
+             */
+            readonly $schema?: string;
+            rules: components["schemas"]["IgnoreRule"][];
+        };
         SearchHit: {
+            answered: boolean;
+            flagged: boolean;
             from: components["schemas"]["SearchPerson"];
             has_attachments: boolean;
             /**
@@ -603,11 +942,17 @@ export interface components {
              * @description The message in the index. Stable across folders, moves and rebuilds.
              */
             id: number;
+            /** @description Names of the rules that hide this message. Set only in the Ignored view. */
+            ignored_by?: string[] | null;
+            /** @description Hidden by a manual ignore. Set only in the Ignored view. */
+            ignored_by_hand?: boolean;
             /**
              * @description The folder to open the message from.
              * @example INBOX
              */
             mailbox: string;
+            /** @description The id that GET /messages/{id} takes, to open the message. */
+            message_id: string;
             /**
              * Format: float
              * @description How well it matches. Higher is better.
@@ -615,6 +960,8 @@ export interface components {
             rank: number;
             /** Format: date-time */
             received_at: string;
+            /** @description The server's \Seen flag. Reading in this app never changes it. */
+            seen: boolean;
             /**
              * Format: date-time
              * @description The Date header, when it is sane.
@@ -698,6 +1045,15 @@ export interface components {
             /** @description Some folder is not fully indexed yet, so search results may be missing mail. */
             indexing: boolean;
             mailboxes: components["schemas"]["SyncMailbox"][];
+        };
+        TemplatesOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/TemplatesOutputBody.json
+             */
+            readonly $schema?: string;
+            templates: components["schemas"]["LensTemplate"][];
         };
     };
     responses: never;
@@ -833,6 +1189,194 @@ export interface operations {
             };
         };
     };
+    "ignore-message": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A message id, as the search and the list give it. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "restore-message": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A message id, as the search and the list give it. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestoredOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-ignore-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-ignore-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRuleInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IgnoreRule"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "preview-ignore-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-ignore-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-image-senders": {
         parameters: {
             query?: never;
@@ -937,6 +1481,192 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-lenses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LensesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-lens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LensCreateInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lens"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-lens-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplatesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-lens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-lens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LensPatchInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lens"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "view-lens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lens"];
+                };
             };
             /** @description Error */
             default: {

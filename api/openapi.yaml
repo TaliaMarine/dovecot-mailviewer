@@ -101,6 +101,50 @@ components:
       required:
         - connected
       type: object
+    CreateRuleInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/CreateRuleInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        name:
+          description: What to call the rule. The query is used when empty.
+          maxLength: 200
+          type: string
+        query:
+          description: The rule, in the search language. Preview it first.
+          maxLength: 500
+          minLength: 1
+          type: string
+      required:
+        - query
+      type: object
+    DeletedOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/DeletedOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        hidden_after:
+          description: Messages in the Ignored view after.
+          format: int64
+          type: integer
+        hidden_before:
+          description: Messages in the Ignored view before the rule went.
+          format: int64
+          type: integer
+      required:
+        - hidden_before
+        - hidden_after
+      type: object
     ErrorDetail:
       additionalProperties: false
       properties:
@@ -253,6 +297,162 @@ components:
           type: array
       required:
         - buckets
+      type: object
+    IgnoreRule:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/IgnoreRule.json
+          format: uri
+          readOnly: true
+          type: string
+        active:
+          type: boolean
+        created_at:
+          format: date-time
+          type: string
+        id:
+          format: int64
+          type: integer
+        matches:
+          description: Live messages the rule matches, hidden or not.
+          format: int64
+          type: integer
+        name:
+          type: string
+        query:
+          description: The rule, in the search language. It is what the rule matches.
+          type: string
+      required:
+        - id
+        - name
+        - query
+        - active
+        - created_at
+        - matches
+      type: object
+    Lens:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/Lens.json
+          format: uri
+          readOnly: true
+          type: string
+        count:
+          description: Messages the lens shows now. Ignored mail is never counted.
+          format: int64
+          type: integer
+        created_at:
+          format: date-time
+          type: string
+        id:
+          format: int64
+          type: integer
+        last_viewed_at:
+          format: date-time
+          type: string
+        name:
+          type: string
+        new:
+          description: Of those, the ones that arrived since the lens was last looked at.
+          format: int64
+          type: integer
+        problem:
+          description: "Why the lens cannot be counted, when it cannot: it refers to a lens that is gone, say."
+          type: string
+        query:
+          description: The lens, in the search language. Opening the lens runs it.
+          type: string
+        weeks:
+          description: Arrivals per week over the last 12 weeks, the oldest week first.
+          items:
+            format: int64
+            type: integer
+          type: array
+      required:
+        - id
+        - name
+        - query
+        - count
+        - new
+        - weeks
+        - created_at
+      type: object
+    LensCreateInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/LensCreateInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        name:
+          description: What the lens is called. Other lenses refer to it by this name, without regard to case.
+          maxLength: 100
+          minLength: 1
+          type: string
+        query:
+          description: What the lens shows, in the search language.
+          maxLength: 500
+          minLength: 1
+          type: string
+      required:
+        - name
+        - query
+      type: object
+    LensPatchInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/LensPatchInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        name:
+          maxLength: 100
+          minLength: 1
+          type: string
+        query:
+          maxLength: 500
+          minLength: 1
+          type: string
+      type: object
+    LensTemplate:
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        query:
+          type: string
+      required:
+        - name
+        - query
+      type: object
+    LensesOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/LensesOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        lenses:
+          items:
+            $ref: "#/components/schemas/Lens"
+          type: array
+      required:
+        - lenses
       type: object
     MailboxInfo:
       additionalProperties: false
@@ -516,9 +716,116 @@ components:
         - name
         - build
       type: object
+    PreviewInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/PreviewInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        query:
+          description: The rule to preview, in the search language.
+          maxLength: 500
+          minLength: 1
+          type: string
+      required:
+        - query
+      type: object
+    PreviewOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/PreviewOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        count:
+          description: Shown messages this rule would hide, when it is made to apply.
+          format: int64
+          type: integer
+        mailboxes:
+          description: The folders they are in.
+          items:
+            type: string
+          type: array
+        sample:
+          description: Up to 20 of them, newest first.
+          items:
+            $ref: "#/components/schemas/PreviewSample"
+          type: array
+      required:
+        - count
+        - sample
+        - mailboxes
+      type: object
+    PreviewPerson:
+      additionalProperties: false
+      properties:
+        address:
+          type: string
+        name:
+          type: string
+      type: object
+    PreviewSample:
+      additionalProperties: false
+      properties:
+        from:
+          $ref: "#/components/schemas/PreviewPerson"
+        received_at:
+          format: date-time
+          type: string
+        subject:
+          type: string
+      required:
+        - subject
+        - from
+        - received_at
+      type: object
+    RestoredOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/RestoredOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        exception:
+          description: "The message is shown because of an exception: a rule still matches it."
+          type: boolean
+      required:
+        - exception
+      type: object
+    RulesOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/RulesOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        rules:
+          items:
+            $ref: "#/components/schemas/IgnoreRule"
+          type: array
+      required:
+        - rules
+      type: object
     SearchHit:
       additionalProperties: false
       properties:
+        answered:
+          type: boolean
+        flagged:
+          type: boolean
         from:
           $ref: "#/components/schemas/SearchPerson"
         has_attachments:
@@ -527,10 +834,23 @@ components:
           description: The message in the index. Stable across folders, moves and rebuilds.
           format: int64
           type: integer
+        ignored_by:
+          description: Names of the rules that hide this message. Set only in the Ignored view.
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        ignored_by_hand:
+          description: Hidden by a manual ignore. Set only in the Ignored view.
+          type: boolean
         mailbox:
           description: The folder to open the message from.
           examples:
             - INBOX
+          type: string
+        message_id:
+          description: The id that GET /messages/{id} takes, to open the message.
           type: string
         rank:
           description: How well it matches. Higher is better.
@@ -539,6 +859,9 @@ components:
         received_at:
           format: date-time
           type: string
+        seen:
+          description: The server's \Seen flag. Reading in this app never changes it.
+          type: boolean
         sent_at:
           description: The Date header, when it is sane.
           format: date-time
@@ -562,6 +885,10 @@ components:
         - has_attachments
         - mailbox
         - uid
+        - message_id
+        - seen
+        - flagged
+        - answered
         - rank
       type: object
     SearchOutputBody:
@@ -687,6 +1014,23 @@ components:
         - indexing
         - mailboxes
       type: object
+    TemplatesOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/TemplatesOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        templates:
+          items:
+            $ref: "#/components/schemas/LensTemplate"
+          type: array
+      required:
+        - templates
+      type: object
   securitySchemes:
     session:
       description: Opaque session cookie set by /auth/callback.
@@ -788,6 +1132,167 @@ paths:
       summary: Connect (or reconnect) the Dovecot mailbox
       tags:
         - mailbox
+  /ignore/messages/{id}:
+    delete:
+      description: Takes the message's manual ignore away. If a rule still matches it, the restore is an exception, which the rule does not undo.
+      operationId: restore-message
+      parameters:
+        - description: A message id, as the search and the list give it.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: A message id, as the search and the list give it.
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RestoredOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Show a hidden message again
+      tags:
+        - ignore
+    put:
+      description: The message stays hidden until it is restored, whatever the rules do.
+      operationId: ignore-message
+      parameters:
+        - description: A message id, as the search and the list give it.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: A message id, as the search and the list give it.
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Hide one message
+      tags:
+        - ignore
+  /ignore/rules:
+    get:
+      operationId: list-ignore-rules
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RulesOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: The ignore rules, and what each matches
+      tags:
+        - ignore
+    post:
+      description: From now on the rule hides what it matches, the history included. Preview it first.
+      operationId: create-ignore-rule
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRuleInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IgnoreRule"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Make a rule apply
+      tags:
+        - ignore
+  /ignore/rules/preview:
+    post:
+      description: Nothing is changed. Creating the rule is a separate request, which the person makes after seeing this.
+      operationId: preview-ignore-rule
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PreviewInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PreviewOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: What a rule would hide, before it applies
+      tags:
+        - ignore
+  /ignore/rules/{id}:
+    delete:
+      description: What the rule hid comes back, except what is ignored by hand or was restored as an exception. The counts before and after are returned.
+      operationId: delete-ignore-rule
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeletedOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Delete a rule
+      tags:
+        - ignore
   /image-senders:
     get:
       operationId: list-image-senders
@@ -878,6 +1383,165 @@ paths:
       summary: Load remote images automatically for mail from this sender
       tags:
         - images
+  /lenses:
+    get:
+      description: Counts are worked out when asked for, through the same planner as a search, so they never include ignored mail.
+      operationId: list-lenses
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LensesOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: The lenses, each with what it shows now
+      tags:
+        - lenses
+    post:
+      operationId: create-lens
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LensCreateInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Lens"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Save a query as a lens
+      tags:
+        - lenses
+  /lenses/templates:
+    get:
+      operationId: list-lens-templates
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TemplatesOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Lenses to start from
+      tags:
+        - lenses
+  /lenses/{id}:
+    delete:
+      operationId: delete-lens
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Delete a lens
+      tags:
+        - lenses
+    patch:
+      description: A lens that refers to this one by its old name shows a problem until it is changed.
+      operationId: update-lens
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LensPatchInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Lens"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Rename a lens or change its query
+      tags:
+        - lenses
+  /lenses/{id}/viewed:
+    post:
+      description: What is new in the lens is counted from now on. Returns the lens as it is after that.
+      operationId: view-lens
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Lens"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Note that the lens has been looked at
+      tags:
+        - lenses
   /mailboxes:
     get:
       operationId: list-mailboxes

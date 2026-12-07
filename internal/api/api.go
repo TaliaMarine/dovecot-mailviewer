@@ -43,6 +43,10 @@ type Options struct {
 	Sync SyncService
 	// Search finds messages in the index. Nil leaves the endpoint out.
 	Search SearchService
+	// Ignore holds and releases mail (rules, and single messages). Nil leaves the endpoints out.
+	Ignore IgnoreService
+	// Lenses are saved queries with live counts. Nil leaves the endpoints out.
+	Lenses LensService
 	Log    *slog.Logger
 	// MailDocOnly registers the mailbox operations without a service, only so they appear in the document.
 	MailDocOnly bool
@@ -145,6 +149,12 @@ func New(mux *http.ServeMux, b Build, opt Options) huma.API {
 	}
 	if opt.Search != nil || opt.MailDocOnly {
 		registerSearch(api, opt.Search, log)
+	}
+	if opt.Ignore != nil || opt.MailDocOnly {
+		registerIgnore(api, opt.Ignore, log)
+	}
+	if opt.Lenses != nil || opt.MailDocOnly {
+		registerLenses(api, opt.Lenses, log)
 	}
 
 	return api

@@ -104,3 +104,22 @@ func TestFacetsRefuseAQueryThatDoesNotParse(t *testing.T) {
 		}
 	}
 }
+
+// A hit says which copy to open, and what the server last said about it.
+func TestAHitCarriesItsCopyAndFlags(t *testing.T) {
+	f := seedArchive(t)
+	hits, err := f.service().Search(context.Background(), f.uid, "budget", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 {
+		t.Fatalf("%d hits", len(hits))
+	}
+	h := hits[0]
+	if h.Mailbox != "INBOX" || h.UID == 0 || h.UIDValidity == 0 {
+		t.Errorf("the copy to open is not named: %+v", h)
+	}
+	if !h.Flagged || h.Seen || h.Answered {
+		t.Errorf("flags: flagged %v seen %v answered %v, want flagged only", h.Flagged, h.Seen, h.Answered)
+	}
+}
