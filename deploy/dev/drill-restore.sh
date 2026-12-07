@@ -33,13 +33,17 @@ go build -o "$work/frk" ./cmd/frk
 frk="$work/frk"
 url_for() { echo "postgres://postgres:pw@localhost:55432/$1?sslmode=disable"; }
 
+# The dev database is brought to the current schema first, as `task dev` would. The restored copy is not: it must
+# already be current, since it is started with migrations off (step 4).
+FRK_DATABASE_URL=$(url_for $src) "$frk" migrate >/dev/null
+
 echo "== 1. the original: what is in the database, and does it open with the key?"
 FRK_DATABASE_URL=$(url_for $src) "$frk" keys verify | sed 's/^/   /'
-passwords=$(FRK_DATABASE_URL=$(url_for $src) "$frk" keys verify | sed -n 's/.* and \([0-9]*\) stored mailbox passwords.*/\1/p')
+passwords=$(FRK_DATABASE_URL=$(url_for $src) "$frk" keys verify | sed -n 's/.*, \([0-9]*\) stored mailbox passwords.*/\1/p')
 [ "${passwords:-0}" -ge 1 ] || fail "the database has no stored mailbox password, so this drill would prove nothing. Run \`task e2e:stack\` (it leaves alice and bob connected) and try again."
 
 counts() { # counts of what matters, one line, from database $1
-  psql_ -d "$1" -c "select (select count(*) from users) || ' users, ' || (select count(*) from user_secrets) || ' secrets, ' || (select count(*) from image_senders) || ' trusted senders, ' || (select count(*) from audit_log) || ' audit rows, schema ' || (select max(version_id) from goose_db_version)"
+  psql_ -d "$1" -c "select (select count(*) from users) || ' users, ' || (select count(*) from user_secrets) || ' secrets, ' || (select count(*) from user_databases) || ' user databases, ' || (select count(*) from audit_log) || ' audit rows, schema ' || (select max(version_id) from goose_db_version)"
 }
 before=$(counts $src)
 echo "   original: $before"

@@ -39,6 +39,8 @@ type Options struct {
 	// Mail serves the mailbox endpoints. Nil leaves them out (generating the OpenAPI document needs a service,
 	// see MailDocOnly).
 	Mail *mailbox.Service
+	// Sync reports on the search index and asks for a refresh. Nil leaves the endpoints out.
+	Sync SyncService
 	Log  *slog.Logger
 	// MailDocOnly registers the mailbox operations without a service, only so they appear in the document.
 	MailDocOnly bool
@@ -135,6 +137,9 @@ func New(mux *http.ServeMux, b Build, opt Options) huma.API {
 	}
 	if opt.Mail != nil || opt.MailDocOnly {
 		registerMail(api, opt.Mail, log)
+	}
+	if opt.Sync != nil || opt.MailDocOnly {
+		registerSync(api, opt.Sync, log)
 	}
 
 	return api

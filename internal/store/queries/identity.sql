@@ -88,3 +88,10 @@ where user_id = $1;
 -- name: MarkImapPasswordFailing :exec
 -- The server refused a password that used to work. Keep the first time, so "failing since" means since.
 update user_secrets set password_failing_since = coalesce(password_failing_since, sqlc.arg('now')::timestamptz) where user_id = $1;
+
+-- name: ListSyncableUsers :many
+-- Users whose mailbox can be read: connected, active, and the stored password not known to be wrong.
+select u.id from users u
+join user_secrets s on s.user_id = u.id
+where u.imap_login is not null and s.imap_password_enc is not null and s.password_failing_since is null and u.status = 'active'
+order by u.id;

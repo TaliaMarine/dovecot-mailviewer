@@ -27,6 +27,8 @@ import (
 var allowedCommands = map[string]bool{
 	"Login": true, "Close": true, "List": true, "Select": true, "UIDSort": true, "Fetch": true,
 	"Status": true, "Capability": true, "Noop": true, "Unselect": true, "UIDSearch": true,
+	// Caps sends nothing: it returns the capabilities the server announced at login.
+	"Caps": true,
 }
 
 // neverCommands are write commands. They are listed separately so the failure message is unmistakable.

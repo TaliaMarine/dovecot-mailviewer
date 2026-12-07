@@ -30,6 +30,8 @@ type Deps struct {
 	Auth *auth.Service
 	// Mail serves the mailbox endpoints. Nil leaves them out.
 	Mail *mailbox.Service
+	// Sync reports on the search index. Nil leaves the endpoints out.
+	Sync api.SyncService
 	// Limiter throttles requests per client address. Nil disables it.
 	Limiter *Limiter
 	// AuthLimiter is the stricter limit on the sign-in endpoints. Nil disables it.
@@ -66,7 +68,7 @@ func NewHandler(d Deps) http.Handler {
 	})
 	mux.Handle("GET /metrics", promhttp.HandlerFor(d.Telemetry.Registry, promhttp.HandlerOpts{}))
 
-	api.New(mux, d.Build, api.Options{Auth: d.Auth, Mail: d.Mail, Log: d.Log})
+	api.New(mux, d.Build, api.Options{Auth: d.Auth, Mail: d.Mail, Sync: d.Sync, Log: d.Log})
 	if d.Auth != nil {
 		var wrap func(http.Handler) http.Handler
 		if d.AuthLimiter != nil {

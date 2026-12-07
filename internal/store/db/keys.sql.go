@@ -10,7 +10,9 @@ import (
 )
 
 const listSecretsForKeys = `-- name: ListSecretsForKeys :many
-select user_id, wrapped_dek, imap_password_enc from user_secrets where user_id > $1 order by user_id limit $2
+select s.user_id, s.wrapped_dek, s.imap_password_enc, d.password_enc as userdb_password_enc
+from user_secrets s left join user_databases d on d.user_id = s.user_id
+where s.user_id > $1 order by s.user_id limit $2
 `
 
 type ListSecretsForKeysParams struct {
@@ -19,12 +21,14 @@ type ListSecretsForKeysParams struct {
 }
 
 type ListSecretsForKeysRow struct {
-	UserID          int64
-	WrappedDek      []byte
-	ImapPasswordEnc []byte
+	UserID            int64
+	WrappedDek        []byte
+	ImapPasswordEnc   []byte
+	UserdbPasswordEnc []byte
 }
 
-// One page of the wrapped data keys, for key rotation and verification. Keyset paging by user id.
+// One page of the wrapped data keys, for key rotation and verification, with what is sealed under each. Keyset
+// paging by user id.
 func (q *Queries) ListSecretsForKeys(ctx context.Context, arg ListSecretsForKeysParams) ([]ListSecretsForKeysRow, error) {
 	rows, err := q.db.Query(ctx, listSecretsForKeys, arg.UserID, arg.Limit)
 	if err != nil {
@@ -34,7 +38,12 @@ func (q *Queries) ListSecretsForKeys(ctx context.Context, arg ListSecretsForKeys
 	items := []ListSecretsForKeysRow{}
 	for rows.Next() {
 		var i ListSecretsForKeysRow
-		if err := rows.Scan(&i.UserID, &i.WrappedDek, &i.ImapPasswordEnc); err != nil {
+		if err := rows.Scan(
+			&i.UserID,
+			&i.WrappedDek,
+			&i.ImapPasswordEnc,
+			&i.UserdbPasswordEnc,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

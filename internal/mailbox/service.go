@@ -23,6 +23,7 @@ import (
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/imgproxy"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/mail"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/store/db"
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/userdb"
 )
 
 // Config is what the service needs besides the database.
@@ -39,6 +40,10 @@ type Config struct {
 	IdleTimeout time.Duration
 	// Images fetches remote images for users who allowed them. Nil means remote images can never be loaded.
 	Images *imgproxy.Proxy
+	// OnConnected is called after a mailbox was connected (or its password changed), so the index can start at once.
+	OnConnected func(ctx context.Context, userID int64)
+	// UserDB gives each user their own database, where their own data lives (ISO-1).
+	UserDB *userdb.Manager
 }
 
 // Service reads a user's mailbox.
@@ -47,8 +52,11 @@ type Service struct {
 	q    *db.Queries
 	keys *crypto.Keyring
 	imap *imap.Pool
-	cfg  Config
-	log  *slog.Logger
+	// bg serves background work (the sync) on connections of its own, so that a long first sync never holds up the
+	// connection that answers the user's clicks.
+	bg  *imap.Pool
+	cfg Config
+	log *slog.Logger
 
 	attempts attempts
 	sorts    sortCache
@@ -67,18 +75,19 @@ func New(pool *pgxpool.Pool, keys *crypto.Keyring, cfg Config, log *slog.Logger)
 	}
 	s := &Service{pool: pool, q: db.New(pool), keys: keys, cfg: cfg, log: log}
 	s.imap = imap.NewPool(cfg.IMAP, s.creds, cfg.IdleTimeout)
+	s.bg = imap.NewPool(cfg.IMAP, s.creds, cfg.IdleTimeout)
 	s.attempts = attempts{max: cfg.ConnectAttempts, window: cfg.ConnectWindow, now: cfg.Now, by: map[int64][]time.Time{}}
 	return s
 }
 
 // Start runs the background clean-up of idle connections until ctx ends.
-func (s *Service) Start(ctx context.Context) { s.imap.Start(ctx) }
+func (s *Service) Start(ctx context.Context) { s.imap.Start(ctx); s.bg.Start(ctx) }
 
 // Close ends every open IMAP connection. Call it when the server shuts down.
-func (s *Service) Close() { s.imap.DropAll() }
+func (s *Service) Close() { s.imap.DropAll(); s.bg.DropAll() }
 
 // DropConnections closes the user's open IMAP connection, if any. The next read logs in again.
-func (s *Service) DropConnections(userID int64) { s.imap.Drop(userID) }
+func (s *Service) DropConnections(userID int64) { s.imap.Drop(userID); s.bg.Drop(userID) }
 
 func (s *Service) audit(ctx context.Context, e auth.AuditEvent) {
 	if s.cfg.Audit != nil {
@@ -116,6 +125,21 @@ func (s *Service) creds(ctx context.Context, userID int64) (imap.Credentials, er
 	return imap.Credentials{Login: *u.ImapLogin, Password: string(pw)}, nil
 }
 
+// Background runs fn on a connection reserved for background work, with the same care as every other read: a refused
+// login marks the password as failing, so nothing retries it until the user enters it again, and a user whose
+// password is known to be failing is not contacted at all.
+func (s *Service) Background(ctx context.Context, userID int64, fn func(*imap.Session) error) error {
+	err := s.bg.Do(ctx, userID, fn)
+	var ae *imap.AuthError
+	if errors.As(err, &ae) {
+		_ = s.q.MarkImapPasswordFailing(context.WithoutCancel(ctx), db.MarkImapPasswordFailingParams{UserID: userID, Now: s.cfg.Now()})
+		s.DropConnections(userID)
+		s.audit(ctx, auth.AuditEvent{Actor: &userID, Kind: "system", Action: "imap.login", Result: "failed", Details: map[string]any{"reason": "refused", "purpose": "sync"}})
+		return ErrLoginFailing
+	}
+	return err
+}
+
 // with runs fn on the user's IMAP session. A refused login marks the password as failing, so nothing retries
 // it until the user enters it again.
 func (s *Service) with(ctx context.Context, userID int64, fn func(*imap.Session) error) error {
@@ -124,7 +148,7 @@ func (s *Service) with(ctx context.Context, userID int64, fn func(*imap.Session)
 	if errors.As(err, &ae) {
 		now := s.cfg.Now()
 		_ = s.q.MarkImapPasswordFailing(context.WithoutCancel(ctx), db.MarkImapPasswordFailingParams{UserID: userID, Now: now})
-		s.imap.Drop(userID)
+		s.DropConnections(userID)
 		s.audit(ctx, auth.AuditEvent{Actor: &userID, Kind: "system", Action: "imap.login", Result: "failed", Details: map[string]any{"reason": "refused"}})
 		return ErrLoginFailing
 	}
@@ -238,9 +262,12 @@ func (s *Service) Connect(ctx context.Context, userID int64, login, password str
 	if err := tx.Commit(ctx); err != nil {
 		return Connection{}, err
 	}
-	s.imap.Drop(userID) // a changed password must not be shadowed by an old connection
+	s.DropConnections(userID) // a changed password must not be shadowed by an old connection
 	s.audit(ctx, auth.AuditEvent{Actor: &userID, Kind: "user", Action: "imap.login", Details: map[string]any{"purpose": "connect"}})
 	s.audit(ctx, auth.AuditEvent{Actor: &userID, Kind: "user", Action: "connection.connect"})
+	if s.cfg.OnConnected != nil {
+		s.cfg.OnConnected(ctx, userID) // the first sync starts now, not at the next poll
+	}
 	return Connection{Connected: true, Login: login, VerifiedAt: &now}, nil
 }
 
@@ -261,7 +288,7 @@ func (s *Service) Disconnect(ctx context.Context, userID int64) error {
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
-	s.imap.Drop(userID)
+	s.DropConnections(userID)
 	s.audit(ctx, auth.AuditEvent{Actor: &userID, Kind: "user", Action: "connection.disconnect"})
 	return nil
 }
@@ -557,7 +584,12 @@ func (s *Service) Message(ctx context.Context, userID int64, id string, opts Mes
 	if len(m.From) > 0 {
 		if a, ok := normalizeSender(m.From[0].Addr); ok {
 			v.Sender = a
-			v.SenderImagesAllowed, _ = s.q.ImageSenderAllowed(ctx, db.ImageSenderAllowedParams{UserID: userID, Address: a})
+			// Not knowing is the same as not trusting: a failure here must never load an image.
+			if q, err := s.userQueries(ctx, userID); err == nil {
+				v.SenderImagesAllowed, _ = q.ImageSenderAllowed(ctx, a)
+			} else {
+				s.log.WarnContext(ctx, "could not read the trusted senders", "user", userID, "error", err)
+			}
 		}
 	}
 	if m.HTML != "" && len(m.HTML) <= maxHTMLBytes {

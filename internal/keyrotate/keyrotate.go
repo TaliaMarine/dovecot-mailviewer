@@ -34,6 +34,7 @@ const (
 	reasonUnknownKey = "wrapped under a master key that this process does not have (check FRK_MASTER_KEY_FILE and FRK_MASTER_KEY_PREVIOUS_FILES)"
 	reasonDamaged    = "the wrapped data key is damaged or does not belong to this user"
 	reasonPassword   = "the stored mailbox password cannot be opened with the data key"
+	reasonDBPassword = "the stored password of the user's own database cannot be opened with the data key"
 )
 
 // Failure is one user whose data could not be processed.
@@ -58,7 +59,9 @@ type Report struct {
 	Raced     int // changed by someone else between reading and writing; run again
 	// PasswordsChecked counts stored mailbox passwords opened with their data key (verify only).
 	PasswordsChecked int
-	Failures         []Failure
+	// DatabasePasswordsChecked counts the sealed passwords of users' own databases that opened (verify only).
+	DatabasePasswordsChecked int
+	Failures                 []Failure
 }
 
 // Options tune a run.
@@ -241,6 +244,13 @@ func Verify(ctx context.Context, q *db.Queries, kr *crypto.Keyring, o Options) (
 				return nil
 			}
 			s.rep.PasswordsChecked++
+		}
+		if len(r.UserdbPasswordEnc) > 0 {
+			if _, err := kr.Open(dek, r.UserID, "userdb-password", r.UserdbPasswordEnc); err != nil {
+				s.fail(r.UserID, reasonDBPassword)
+				return nil
+			}
+			s.rep.DatabasePasswordsChecked++
 		}
 		return nil
 	})

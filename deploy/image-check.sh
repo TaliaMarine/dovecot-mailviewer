@@ -94,7 +94,7 @@ base=http://127.0.0.1:$PORT
 code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 [ "$(code $base/readyz)" = 200 ] || fail "/readyz is not 200."
 ok "/readyz: the database is reachable and was migrated"
-tables=$(psql_ -d "$DB" -c "select count(*) from information_schema.tables where table_name in ('users','user_secrets','sessions','audit_log','image_senders','river_job')")
+tables=$(psql_ -d "$DB" -c "select count(*) from information_schema.tables where table_name in ('users','user_secrets','sessions','audit_log','user_databases','river_job')")
 [ "$tables" = 6 ] || fail "migrations did not create the tables ($tables of 6)."
 ok "migrations ran inside the read-only container"
 

@@ -50,6 +50,7 @@
    fallback poll: every 2 min for non-watched mailboxes using STATUS (HIGHESTMODSEQ) diff
 ```
 
+- **As built (2026-12-06), metadata pass:** `internal/syncer`, described in docs/ops/sync.md. It differs from the sketch above in one way that matters: there are no per-mailbox checkpoints. A pass compares the server's UID list with the index's and fetches the difference, so it can be stopped, repeated or run twice without harm. The text pass, threading, the watcher and moves as a concept are not built yet.
 - **QRESYNC note (Nov 2026):** `go-imap/v2` is at `v2.0.0-beta.9`, and client-side QRESYNC is an open PR (emersion/go-imap#757). Phase 2 ships the **CONDSTORE path**: `CHANGEDSINCE` for flags, plus `UID SEARCH RETURN (ALL)` through ESEARCH, which gives a compact UID-set diff for expunges and stays cheap even at 100k UIDs. QRESYNC sits behind an interface (`Reconciler`), so it can be added when the PR lands, or through a small vendored patch. See G-14.
 - **Hashing:** the content key is the SHA-256 of the full raw message when it's available. In metadata-only mode a provisional key `sha256(Message-ID|Date|From|size)` is used and upgraded later, and annotations follow the upgrade.
 - **Moves:** if the same content shows up in a new location while an old location vanishes in the same reconcile window, it's a *move*. The content and its annotations are kept and no AI is redone.

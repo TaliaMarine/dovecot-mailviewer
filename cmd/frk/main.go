@@ -14,6 +14,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
+
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/api"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/auth"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/config"
@@ -23,7 +26,10 @@ import (
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/jobs"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/mailbox"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/store"
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/store/db"
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/syncer"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/telemetry"
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/userdb"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/webui"
 )
 
@@ -144,21 +150,6 @@ func serve() error {
 	}
 	defer pool.Close()
 
-	jobClient, err := jobs.NewClient(pool, jobs.Options{Log: log, Roles: cfg.HasRole})
-	if err != nil {
-		return err
-	}
-	if cfg.HasRole(config.RoleWorker) {
-		if err := jobClient.Start(ctx); err != nil {
-			return fmt.Errorf("start workers: %w", err)
-		}
-		defer func() {
-			c, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			defer cancel()
-			_ = jobClient.Stop(c)
-		}()
-	}
-
 	tel, err := telemetry.New(ctx, telemetry.Options{ServiceVersion: version})
 	if err != nil {
 		return fmt.Errorf("telemetry: %w", err)
@@ -191,18 +182,71 @@ func serve() error {
 	authLimiter := httpx.NewLimiter(cfg.AuthRateLimitRPS, cfg.AuthRateLimitBurst)
 	authLimiter.OnLimit = httpx.RedirectNavigations("/slow-down")
 
+	// Each user's own database. It is made the first time it is needed.
+	users, err := userdb.NewManager(pool, keys, userdb.Config{
+		ControlURL: cfg.DatabaseURL, Prefix: cfg.UserDBPrefix, MaxConns: int32(cfg.UserDBMaxConns),
+		RevokeSharedDatabases: cfg.UserDBRevokeShared, Log: log,
+	})
+	if err != nil {
+		return err
+	}
+	defer users.Close()
+
+	// The mailbox service reads mail for the API (clicks) and, on its own connections, for the sync (background). The
+	// workers need it too, so it exists whenever either role runs.
+	var jobClient *river.Client[pgx.Tx] // made below; the callback below uses it once it exists
 	var mailSvc *mailbox.Service
-	if authSvc != nil {
+	var syncControl api.SyncService
+	if cfg.HasRole(config.RoleAPI) || cfg.HasRole(config.RoleWorker) {
 		if cfg.IMAPAddr == "" {
 			return errors.New("FRK_IMAP_ADDR is not set: the app needs the Dovecot IMAPS address, for example mail.example:993")
 		}
-		mailSvc = mailbox.New(pool, keys, mailbox.Config{
-			IMAP:  imap.Config{Addr: cfg.IMAPAddr, CAFile: cfg.IMAPCAFile},
-			Audit: authSvc.Audit,
+		mc := mailbox.Config{
+			IMAP: imap.Config{Addr: cfg.IMAPAddr, CAFile: cfg.IMAPCAFile},
 			// Remote images load only through this proxy, which can reach public web servers and nothing else.
 			Images: imgproxy.New(imgproxy.Options{}),
-		}, log)
+			UserDB: users,
+			// A mailbox that was just connected is indexed now, not at the next poll.
+			OnConnected: func(ctx context.Context, userID int64) {
+				if jobClient == nil {
+					return
+				}
+				if err := syncer.Enqueue(context.WithoutCancel(ctx), jobClient, userID); err != nil {
+					log.Warn("could not queue the first sync", "user", userID, "error", err)
+				}
+			},
+		}
+		if authSvc != nil {
+			mc.Audit = authSvc.Audit
+		}
+		mailSvc = mailbox.New(pool, keys, mc, log)
 		mailSvc.Start(ctx)
+		defer mailSvc.Close()
+	}
+
+	// The sync engine and the job queue that runs it.
+	jo := jobs.Options{Log: log, Roles: cfg.HasRole}
+	var sy *syncer.Syncer
+	if mailSvc != nil {
+		sy = syncer.New(users, syncer.FromSessions(mailSvc.Background), syncer.Config{Log: log})
+		sy.Install(&jo, db.New(pool), log)
+	}
+	jobClient, err = jobs.NewClient(pool, jo)
+	if err != nil {
+		return err
+	}
+	if cfg.HasRole(config.RoleWorker) {
+		if err := jobClient.Start(ctx); err != nil {
+			return fmt.Errorf("start workers: %w", err)
+		}
+		defer func() {
+			c, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			_ = jobClient.Stop(c)
+		}()
+	}
+	if sy != nil && authSvc != nil {
+		syncControl = syncer.Control{Syncer: sy, Client: jobClient}
 	}
 
 	var web *webui.Handler
@@ -225,6 +269,7 @@ func serve() error {
 			Ready:          pool.Ping,
 			Auth:           authSvc,
 			Mail:           mailSvc,
+			Sync:           syncControl,
 			Limiter:        httpx.NewLimiter(cfg.RateLimitRPS, cfg.RateLimitBurst),
 			AuthLimiter:    authLimiter, // sign-in is rare: a script hammering it is not a person
 			TrustedProxies: proxies,

@@ -57,6 +57,13 @@ type Config struct {
 	IMAPAddr   string `koanf:"imap_addr"`
 	IMAPCAFile string `koanf:"imap_ca_file"`
 
+	// Each user's data lives in a database of their own (ISO-1). UserDBPrefix starts the names of those databases and
+	// roles; it keeps installations that share a Postgres server apart. UserDBRevokeShared also closes the server's
+	// shared databases (postgres, template1) to those roles: turn it on only for a server that is Franking's alone.
+	UserDBPrefix       string `koanf:"userdb_prefix"`
+	UserDBRevokeShared bool   `koanf:"userdb_revoke_shared"`
+	UserDBMaxConns     int    `koanf:"userdb_max_conns"`
+
 	// AutoMigrate applies pending migrations when `serve` starts (03 §6). Turn it off to run
 	// `frk migrate` as a separate step, for example as a Kubernetes job.
 	AutoMigrate bool `koanf:"auto_migrate"`
@@ -80,6 +87,9 @@ var defaults = map[string]any{
 	"log_level":  "info",
 	"log_format": "json",
 	"roles":      "all",
+
+	"userdb_prefix":    "frk_u",
+	"userdb_max_conns": 6,
 
 	"auto_migrate": true,
 	"base_url":     "http://localhost:8080",
@@ -203,6 +213,9 @@ func (c Config) Validate() error {
 	}
 	if _, err := c.TrustedProxyPrefixes(); err != nil {
 		errs = append(errs, err)
+	}
+	if c.UserDBMaxConns < 1 || c.UserDBMaxConns > 100 {
+		errs = append(errs, errors.New("FRK_USERDB_MAX_CONNS must be between 1 and 100"))
 	}
 	return errors.Join(errs...)
 }

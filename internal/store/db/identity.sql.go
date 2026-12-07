@@ -262,6 +262,34 @@ func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error 
 	return err
 }
 
+const listSyncableUsers = `-- name: ListSyncableUsers :many
+select u.id from users u
+join user_secrets s on s.user_id = u.id
+where u.imap_login is not null and s.imap_password_enc is not null and s.password_failing_since is null and u.status = 'active'
+order by u.id
+`
+
+// Users whose mailbox can be read: connected, active, and the stored password not known to be wrong.
+func (q *Queries) ListSyncableUsers(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listSyncableUsers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockSession = `-- name: LockSession :one
 select groups_checked_at, id_token_enc, refresh_token_enc from sessions where id_hash = $1 for update
 `

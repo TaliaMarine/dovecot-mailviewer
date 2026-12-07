@@ -438,6 +438,82 @@ components:
       required:
         - items
       type: object
+    SyncMailbox:
+      additionalProperties: false
+      properties:
+        excluded:
+          description: "Left out of the index by the user: still readable live."
+          type: boolean
+        failing:
+          description: The last pass failed. Details are in the server's log, never here.
+          type: boolean
+        indexed:
+          description: Messages the index holds.
+          format: int64
+          type: integer
+        last_synced_at:
+          format: date-time
+          type: string
+        name:
+          examples:
+            - INBOX
+          type: string
+        on_server:
+          description: Messages the mail server held when last looked at.
+          format: int64
+          type: integer
+        pending:
+          description: Messages still to fetch in the running pass.
+          format: int64
+          type: integer
+        special_use:
+          enum:
+            - archive
+            - sent
+            - trash
+            - junk
+            - drafts
+            - flagged
+            - all
+          type: string
+        state:
+          description: "new: not looked at yet. syncing: a pass is running. ready: up to date as of last_synced_at. error: the last pass failed and will be tried again."
+          enum:
+            - new
+            - syncing
+            - ready
+            - error
+          type: string
+      required:
+        - name
+        - state
+        - indexed
+        - on_server
+        - pending
+        - failing
+        - excluded
+      type: object
+    SyncOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/SyncOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        indexing:
+          description: Some folder is not fully indexed yet, so search results may be missing mail.
+          type: boolean
+        mailboxes:
+          items:
+            $ref: "#/components/schemas/SyncMailbox"
+          type: array
+      required:
+        - indexing
+        - mailboxes
+      type: object
   securitySchemes:
     session:
       description: Opaque session cookie set by /auth/callback.
@@ -1041,5 +1117,44 @@ paths:
       summary: A remote image of a message, fetched on the reader's behalf
       tags:
         - images
+  /sync:
+    get:
+      description: "Reads the index only: it never contacts the mail server."
+      operationId: get-sync
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: How far the search index of each folder is
+      tags:
+        - sync
+    post:
+      description: Queues a pass and returns at once. Repeating it while one waits changes nothing.
+      operationId: refresh-sync
+      responses:
+        "202":
+          description: Accepted
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Look at the mail server again now
+      tags:
+        - sync
 servers:
   - url: /api/v1

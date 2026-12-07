@@ -12,7 +12,7 @@ import (
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/auth"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/imgproxy"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/netguard"
-	"github.com/TaliaMarine/dovecot-mailviewer/internal/store/db"
+	udb "github.com/TaliaMarine/dovecot-mailviewer/internal/userdb/db"
 )
 
 // ProxyPath is where the image proxy lives. The reader's frame is allowed to load images from here and from nowhere else.
@@ -85,20 +85,32 @@ func normalizeSender(a string) (string, bool) {
 	return a, true
 }
 
+// userQueries opens the user's own database (made on first use).
+func (s *Service) userQueries(ctx context.Context, userID int64) (*udb.Queries, error) {
+	if s.cfg.UserDB == nil {
+		return nil, errors.New("mailbox: no user database manager is configured")
+	}
+	return s.cfg.UserDB.Queries(ctx, userID)
+}
+
 // AllowImageSender makes the user's remote images load automatically for mail from this address.
 func (s *Service) AllowImageSender(ctx context.Context, userID int64, address string) error {
 	a, ok := normalizeSender(address)
 	if !ok {
 		return ErrBadInput
 	}
-	n, err := s.q.CountImageSenders(ctx, userID)
+	q, err := s.userQueries(ctx, userID)
+	if err != nil {
+		return err
+	}
+	n, err := q.CountImageSenders(ctx)
 	if err != nil {
 		return err
 	}
 	if n >= maxImageSenders {
 		return ErrTooManySenders
 	}
-	if err := s.q.AllowImageSender(ctx, db.AllowImageSenderParams{UserID: userID, Address: a}); err != nil {
+	if err := q.AllowImageSender(ctx, a); err != nil {
 		return err
 	}
 	s.audit(ctx, auth.AuditEvent{Actor: &userID, Kind: "user", Action: "images.allow_sender", Object: a})
@@ -111,7 +123,11 @@ func (s *Service) ForgetImageSender(ctx context.Context, userID int64, address s
 	if !ok {
 		return ErrBadInput
 	}
-	if err := s.q.ForgetImageSender(ctx, db.ForgetImageSenderParams{UserID: userID, Address: a}); err != nil {
+	q, err := s.userQueries(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if err := q.ForgetImageSender(ctx, a); err != nil {
 		return err
 	}
 	s.audit(ctx, auth.AuditEvent{Actor: &userID, Kind: "user", Action: "images.forget_sender", Object: a})
@@ -120,7 +136,11 @@ func (s *Service) ForgetImageSender(ctx context.Context, userID int64, address s
 
 // ImageSenders lists the addresses whose images load automatically.
 func (s *Service) ImageSenders(ctx context.Context, userID int64) ([]string, error) {
-	out, err := s.q.ListImageSenders(ctx, userID)
+	q, err := s.userQueries(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out, err := q.ListImageSenders(ctx)
 	if out == nil {
 		out = []string{}
 	}

@@ -25,6 +25,7 @@ import (
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/mailbox"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/store"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/store/db"
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/store/storetest"
 )
 
 // These tests run against the real dev Dovecot with the seeded mailboxes (task dev:up && task seed): the
@@ -166,6 +167,7 @@ func newHarness(t *testing.T, mutate ...func(*mailbox.Config)) *harness {
 	for _, m := range mutate {
 		m(&h.cfg)
 	}
+	h.cfg.UserDB = storetest.UserDBs(t, u.String(), pool, h.keys)
 	h.svc = mailbox.New(pool, h.keys, h.cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	t.Cleanup(h.svc.Close) // open connections count against Dovecot's per-user limit
 	return h

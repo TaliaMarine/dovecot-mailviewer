@@ -20,7 +20,7 @@ Postgres holds three kinds of data:
 - Large tables (`contents`, `message_locations`, `content_chunks`, `entity_mentions`, `classifications`, `attachments`, `raw_store`) are **range-partitioned by `year`**, where `year = extract(year from received_at)`. `year` is copied into each child table and is part of every primary key, because Postgres requires that. Queries for recent mail touch only recent partitions. Each partition has its own HNSW index, which keeps index builds and vacuum bounded.
 - Sizing (estimate, to be measured in P2): 5 users × 5M messages ≈ 25M messages. At about 4 KB of extracted text per message that is roughly 100 GB of text before indexes. Embeddings at about 2 chunks per message, 768-dim `halfvec` (about 1.5 KB per chunk), come to roughly 75 GB before the HNSW index. These are planning numbers, not benchmarks.
 - Embedding coverage is the whole archive (G-22). The backfill runs in a night window, and new mail is embedded first.
-- **Per-user databases (ISO-1):** the schema below is applied to each user's own database, so the `user_id` columns are kept as a defence-in-depth check rather than as the main separation. Year partitioning applies inside each user database.
+- **Per-user databases (ISO-1), as built:** the schema below is applied to each user's own database (`internal/userdb`, docs/ops/databases.md). Instead of a `user_id` column on every table, each database has a one-row `owner` table that is checked whenever it is opened (decision DB-2). Year partitioning is not applied yet and will be decided on measurements (decision DB-4).
 - The DDL below is abridged. Authoritative DDL lives in `internal/store/migrations`.
 
 ## 3. Identity of a message

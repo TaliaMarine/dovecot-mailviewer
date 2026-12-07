@@ -213,6 +213,8 @@ type MailboxState struct {
 	UIDValidity uint32
 	UIDNext     uint32
 	Messages    uint32
+	// HighestModSeq is the mailbox's change counter, 0 when the server has no CONDSTORE.
+	HighestModSeq uint64
 }
 
 // Examine opens a mailbox read-only. It never uses SELECT: with EXAMINE the server itself refuses any change
@@ -220,11 +222,14 @@ type MailboxState struct {
 func (s *Session) Examine(ctx context.Context, mailbox string) (MailboxState, error) {
 	var st MailboxState
 	err := s.run(ctx, func() error {
-		data, err := s.c.Select(mailbox, &goimap.SelectOptions{ReadOnly: true}).Wait()
+		// With CONDSTORE the server also reports the mailbox's change counter, which lets a sync ask for only what
+		// changed since last time. It is still EXAMINE: nothing can be written.
+		cond := s.c.Caps().Has(goimap.CapCondStore)
+		data, err := s.c.Select(mailbox, &goimap.SelectOptions{ReadOnly: true, CondStore: cond}).Wait()
 		if err != nil {
 			return err
 		}
-		st = MailboxState{UIDValidity: data.UIDValidity, UIDNext: uint32(data.UIDNext), Messages: data.NumMessages}
+		st = MailboxState{UIDValidity: data.UIDValidity, UIDNext: uint32(data.UIDNext), Messages: data.NumMessages, HighestModSeq: data.HighestModSeq}
 		return nil
 	})
 	if err != nil {

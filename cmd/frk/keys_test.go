@@ -63,7 +63,7 @@ func TestKeyRotationAsAnOperatorRunsIt(t *testing.T) {
 	if err != nil || !strings.Contains(out, "previous") || !strings.Contains(out, ": 3") || !strings.Contains(out, "run `frk keys rotate` before removing") {
 		t.Fatalf("status before: %v\n%s", err, out)
 	}
-	if out, err = run("verify"); err != nil || !strings.Contains(out, "3 stored mailbox passwords opened") {
+	if out, err = run("verify"); err != nil || !strings.Contains(out, "3 stored mailbox passwords and 0 database passwords opened") {
 		t.Fatalf("verify during: %v\n%s", err, out)
 	}
 	// 2. A dry run reports and changes nothing; the real run changes everything.
@@ -84,7 +84,7 @@ func TestKeyRotationAsAnOperatorRunsIt(t *testing.T) {
 		t.Fatalf("status after: %v\n%s", err, out)
 	}
 	env(newFile, "")
-	if out, err = run("verify"); err != nil || !strings.Contains(out, "3 data keys and 3 stored mailbox passwords opened") {
+	if out, err = run("verify"); err != nil || !strings.Contains(out, "3 data keys, 3 stored mailbox passwords and 0 database passwords opened") {
 		t.Fatalf("verify with the new key only: %v\n%s", err, out)
 	}
 	// 4. With the OLD key alone, the data is unreadable: this is what "lose the key" looks like, and it is loud.

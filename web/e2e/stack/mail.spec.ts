@@ -206,6 +206,32 @@ test('remote images: blocked until chosen, then fetched through the server, neve
   await forget()
 })
 
+test('a connected mailbox is indexed in the background, and the index can be asked to refresh', async ({ page }) => {
+  await signInAndConnect(page, 'bob')
+  interface Status { indexing: boolean; mailboxes: { name: string; state: string; indexed: number; on_server: number; pending: number; failing: boolean }[] }
+  const status = async () => (await (await page.request.get('/api/v1/sync')).json()) as Status
+
+  // Nobody asked for this: connecting started it (or the periodic poll did). Bob has 300 messages in 7 folders.
+  await expect.poll(async () => (await status()).indexing === false && (await status()).mailboxes.length >= 3, { timeout: 60_000, message: 'the index did not finish' }).toBe(true)
+  const done = await status()
+  const total = done.mailboxes.reduce((n, m) => n + m.indexed, 0)
+  expect(total).toBe(300)
+  for (const m of done.mailboxes) {
+    expect(m.state).toBe('ready')
+    expect(m.indexed, `${m.name} is indexed as the server holds it`).toBe(m.on_server)
+    expect(m.failing).toBe(false)
+    expect(m.pending).toBe(0)
+  }
+  // The status carries nothing from the mail itself, and no error text.
+  expect(JSON.stringify(done)).not.toMatch(/last_error|subject|@/)
+
+  // Refreshing needs the session's CSRF token, and then it is accepted and changes nothing that was already current.
+  expect((await page.request.post('/api/v1/sync', { headers: { Origin: ORIGIN } })).status()).toBe(403)
+  const ok = await page.request.post('/api/v1/sync', { headers: { Origin: ORIGIN, 'X-CSRF-Token': await csrf(page) } })
+  expect(ok.status()).toBe(202)
+  expect((await status()).mailboxes.reduce((n, m) => n + m.indexed, 0)).toBe(300)
+})
+
 test('an attachment downloads as a file', async ({ page }) => {
   await signInAndConnect(page, 'alice')
   const target = await find(page, 'INBOX', (r) => r.has_attachments && /invoice/i.test(r.subject))

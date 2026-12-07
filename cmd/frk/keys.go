@@ -114,7 +114,7 @@ func printReport(w io.Writer, cmd string, dry bool, rep keyrotate.Report) {
 		}
 		fmt.Fprintln(w)
 	case "verify":
-		fmt.Fprintf(w, "%d data keys and %d stored mailbox passwords opened\n", rep.Total-len(rep.Failures), rep.PasswordsChecked)
+		fmt.Fprintf(w, "%d data keys, %d stored mailbox passwords and %d database passwords opened\n", rep.Total-len(rep.Failures), rep.PasswordsChecked, rep.DatabasePasswordsChecked)
 	}
 	for _, f := range rep.Failures {
 		fmt.Fprintf(w, "  user %d: %s\n", f.UserID, f.Reason)

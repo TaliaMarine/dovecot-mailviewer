@@ -145,6 +145,25 @@ Decisions made while building `deploy/dev`. They are choices of tooling, not pro
 | MAIL-9 | Identity lives in the control database; an app user connects any Dovecot login whose password they know. | The password is the proof of ownership. |
 | MAIL-10 | Remote images load only on the reader's choice, once ("Load images") or for a sender ("Always load images from…"), and only through the server's proxy: the browser never contacts the sender's server. Proxy links are sealed, bound to one user and expire after 30 minutes. Trusting a sender is stored lower-cased per user (limit 1000) and audited. Until the per-user databases exist (P2) `image_senders` lives in the control database. | Mail from the sender's own server tells them when and where a message was opened. Through the proxy they learn only that it was opened, and that from this server. The SSRF guard resolves once and dials the checked address, and every redirect is checked again. Mutation tests cover: user binding, expiry, the default of blocking, trusted-sender handling, link-time URL checks, the CSP source and the response headers. |
 
+## Per-user databases (P2)
+
+| Ref | Decision | Why |
+|---|---|---|
+| DB-1 | Each user gets a database and a role of their own, made the first time they need it (`internal/userdb`). The control database records the names and the role's password, sealed under the user's data key. The role is not a superuser, cannot create databases or roles, and nobody else may connect to its database. Provisioning is repeatable from any halfway point, under an advisory lock per user, and the recorded names win over the configured prefix. | ISO-1. One server, many users: a crash or a second replica must never leave a user without a database or with two. A changed prefix must never create a second, empty database. Tests: connections from every other role are refused, half-made states are finished, three processes asking at once make one database. |
+| DB-2 | The user schema carries a one-row `owner` table instead of a `user_id` column on every table. It is checked when a pool is opened and cannot be updated, deleted or doubled. | The spec's per-row `user_id` would be written by the same code that picks the database, so it could not catch a mix-up of credentials or of a restored dump. The owner row can. |
+| DB-3 | Trusted senders (`image_senders`) moved from the control database to the user's own database. | It is user-owned data. It was the first thing to need the layer, and proves it end to end. |
+| DB-4 | The spec's year partitioning of `contents`, `message_locations` and the like is **not** applied yet. The sizing in 03 §2 is an estimate that P2 is to measure; it will be measured at 100k and 1M seeded messages, and the tables partitioned if the numbers ask for it. | Partitioning forces `year` into every key and makes cross-year duplicates possible. A user database is rebuildable from IMAP, so adding it later costs a re-sync, not data. |
+| DB-5 | `FRK_USERDB_REVOKE_SHARED` (off by default) closes `postgres` and `template1` to the users' roles. | On a server that other applications use, revoking a right they rely on would break them. On a dedicated server it should be on. |
+
+## Sync (P2)
+
+| Ref | Decision | Why |
+|---|---|---|
+| SYNC-1 | A pass over a folder compares the server's UID list with the index's and fetches the difference, newest first, in batches that are each a transaction. There are no per-mailbox checkpoints. | Any state that must be kept in step with the data can drift from it. The difference is always right: a pass can be stopped anywhere, repeated, or run twice, and tests stop it after any batch. |
+| SYNC-2 | A message is identified by its Message-ID (a hash of date, sender, subject and size when there is none), not by folder and UID. Copies are rows in `message_locations`. A message with no copy left on the server becomes a tombstone that keeps its metadata. | Moves, copies and a UIDVALIDITY reset must not lose what a user attached to a message (03 §3, G-17). |
+| SYNC-3 | Background reads use a second IMAP pool, with its own connection per user, and the same handling of refused logins as the interactive one: a wrong password is never retried and the job is cancelled. | A first sync can take a long time; it must not queue behind, or in front of, the user's clicks. |
+| SYNC-4 | Sync jobs run on their own queue (four at once), are unique per user and folder while waiting or running, and a poll every two minutes backs up everything else. The poll also covers mail the (not yet built) watcher misses. | Dovecot must never be overloaded (04 §1); a refresh while a pass runs must add nothing. |
+
 ## Operations (P0)
 
 | Ref | Decision | Why |

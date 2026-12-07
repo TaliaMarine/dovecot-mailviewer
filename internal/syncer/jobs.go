@@ -1,0 +1,193 @@
+package syncer
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
+
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/imap"
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/jobs"
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/mailbox"
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/store/db"
+)
+
+// Queue is the River queue of the sync jobs. It is separate from the default one so that a big first sync cannot
+// delay anything else, and is kept small so that Dovecot is never overloaded (04 §1).
+const Queue = "sync"
+
+// PollEvery is how often every connected mailbox is looked at again: the fallback for mail that arrives without the
+// watcher noticing (04 §3).
+const PollEvery = 2 * time.Minute
+
+// Jobs are "whole user" and "one mailbox" passes. A user pass lists the folders and queues a mailbox pass for each,
+// the INBOX first, so that they run side by side up to the queue's limit and one failing folder retries alone.
+
+// UserArgs queues a pass over every folder of one user.
+type UserArgs struct {
+	UserID int64 `json:"user_id"`
+}
+
+func (UserArgs) Kind() string { return "sync_user" }
+
+func (UserArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: Queue, MaxAttempts: 5, UniqueOpts: unique()}
+}
+
+// MailboxArgs is one pass over one folder.
+type MailboxArgs struct {
+	UserID  int64  `json:"user_id"`
+	Mailbox string `json:"mailbox"`
+}
+
+func (MailboxArgs) Kind() string { return "sync_mailbox" }
+
+func (MailboxArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: Queue, MaxAttempts: 5, UniqueOpts: unique()}
+}
+
+// PollArgs queues a user pass for everybody whose mailbox is connected.
+type PollArgs struct{}
+
+func (PollArgs) Kind() string { return "sync_poll" }
+
+func (PollArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: Queue, MaxAttempts: 1, UniqueOpts: unique()}
+}
+
+// unique keeps one job per set of arguments waiting or running. Finished jobs do not count, so the next poll can queue
+// the same pass again (River's default would count them, and block it for as long as they are kept).
+func unique() river.UniqueOpts {
+	return river.UniqueOpts{ByArgs: true, ByState: []rivertype.JobState{
+		rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning, rivertype.JobStateRetryable, rivertype.JobStateScheduled,
+	}}
+}
+
+// priority: 1 is first. The INBOX and the Sent folder before the rest, Junk and Trash last.
+func priority(special, name string) int {
+	switch {
+	case strings.EqualFold(name, "INBOX"):
+		return 1
+	case special == "sent":
+		return 2
+	case special == "junk" || special == "trash":
+		return 4
+	}
+	return 3
+}
+
+// permanent reports whether retrying cannot help: the user has no mailbox connected, or the password is wrong. A
+// wrong password in particular must never be retried in a loop (02 §4).
+func permanent(err error) bool {
+	var ae *imap.AuthError
+	return errors.Is(err, mailbox.ErrNotConnected) || errors.Is(err, mailbox.ErrLoginFailing) || errors.As(err, &ae)
+}
+
+type userWorker struct {
+	river.WorkerDefaults[UserArgs]
+	sy *Syncer
+}
+
+func (w *userWorker) Work(ctx context.Context, job *river.Job[UserArgs]) error {
+	refs, err := w.sy.Discover(ctx, job.Args.UserID)
+	if err != nil {
+		if permanent(err) {
+			return river.JobCancel(err)
+		}
+		return err
+	}
+	c := river.ClientFromContext[pgx.Tx](ctx)
+	for _, r := range refs {
+		opts := MailboxArgs{}.InsertOpts()
+		opts.Priority = priority(r.SpecialUse, r.Name)
+		if _, err := c.Insert(ctx, MailboxArgs{UserID: job.Args.UserID, Mailbox: r.Name}, &opts); err != nil {
+			return fmt.Errorf("queueing %s: %w", r.Name, err)
+		}
+	}
+	return nil
+}
+
+type mailboxWorker struct {
+	river.WorkerDefaults[MailboxArgs]
+	sy  *Syncer
+	log *slog.Logger
+}
+
+func (w *mailboxWorker) Work(ctx context.Context, job *river.Job[MailboxArgs]) error {
+	res, err := w.sy.SyncMailbox(ctx, job.Args.UserID, job.Args.Mailbox)
+	switch {
+	case err == nil:
+		if res != (Result{}) {
+			w.log.InfoContext(ctx, "mailbox synced", "user", job.Args.UserID, "mailbox", job.Args.Mailbox,
+				"added", res.Added, "expunged", res.Expunged, "flags", res.FlagsChanged, "reset", res.Reset)
+		}
+		return nil
+	case errors.Is(err, ErrBusy):
+		return nil // another pass over this folder is running; it will see what this one would have
+	case errors.Is(err, ErrUnknownMailbox):
+		return river.JobCancel(err) // the folder disappeared between the listing and now
+	case permanent(err):
+		return river.JobCancel(err)
+	}
+	return err
+}
+
+type pollWorker struct {
+	river.WorkerDefaults[PollArgs]
+	q *db.Queries
+}
+
+func (w *pollWorker) Work(ctx context.Context, _ *river.Job[PollArgs]) error {
+	ids, err := w.q.ListSyncableUsers(ctx)
+	if err != nil {
+		return err
+	}
+	c := river.ClientFromContext[pgx.Tx](ctx)
+	for _, id := range ids {
+		if _, err := c.Insert(ctx, UserArgs{UserID: id}, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Install adds the sync to a job client's options: its workers, its queue and the periodic poll. The poll runs only on
+// instances that run the scheduler role; the workers only on instances that run workers.
+func (s *Syncer) Install(o *jobs.Options, control *db.Queries, log *slog.Logger) {
+	o.Workers = func(w *river.Workers) {
+		river.AddWorker(w, &userWorker{sy: s})
+		river.AddWorker(w, &mailboxWorker{sy: s, log: log})
+		river.AddWorker(w, &pollWorker{q: control})
+	}
+	// A few passes at once, no more: Dovecot must never be overloaded (04 §1).
+	o.Queues = map[string]river.QueueConfig{Queue: {MaxWorkers: 4}}
+	o.Periodic = []*river.PeriodicJob{river.NewPeriodicJob(
+		river.PeriodicInterval(PollEvery),
+		func() (river.JobArgs, *river.InsertOpts) { return PollArgs{}, nil },
+		&river.PeriodicJobOpts{RunOnStart: true},
+	)}
+}
+
+// Enqueue queues a pass over one user's folders now, as when a mailbox was just connected or someone asks for a
+// refresh. It does nothing if one is already waiting or running.
+func Enqueue(ctx context.Context, c *river.Client[pgx.Tx], userID int64) error {
+	_, err := c.Insert(ctx, UserArgs{UserID: userID}, nil)
+	return err
+}
+
+// Control is what the API uses: the status of the index, and a way to ask for a refresh.
+type Control struct {
+	*Syncer
+	Client *river.Client[pgx.Tx]
+}
+
+// Refresh queues a pass over every folder of the user.
+func (c Control) Refresh(ctx context.Context, userID int64) error {
+	return Enqueue(ctx, c.Client, userID)
+}

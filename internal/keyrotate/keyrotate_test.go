@@ -22,6 +22,7 @@ type fixture struct {
 	newK  crypto.Key
 	deks  map[int64]crypto.Key
 	pws   map[int64]string
+	dbs   int // users with a database record
 	ids   []int64
 	apply *crypto.Keyring // the keyring a rotation runs with: new primary, old previous
 }
@@ -62,6 +63,16 @@ func newFixture(t *testing.T, n int) *fixture {
 		}
 		if _, err := pool.Exec(ctx, `insert into user_secrets (user_id, wrapped_dek, imap_password_enc) values ($1,$2,$3)`, id, wrapped, sealed); err != nil {
 			t.Fatal(err)
+		}
+		if i%3 == 0 { // some users have their own database already
+			enc, err := old.Seal(dek, id, "userdb-password", []byte("db-password"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec(ctx, `insert into user_databases (user_id, db_name, role_name, password_enc) values ($1,$2,$2,$3)`, id, fmt.Sprintf("frk_u%d", id), enc); err != nil {
+				t.Fatal(err)
+			}
+			f.dbs++
 		}
 		f.deks[id] = dek
 		f.ids = append(f.ids, id)
@@ -282,7 +293,7 @@ func TestVerifyOpensEveryKeyAndEveryStoredPassword(t *testing.T) {
 	f := newFixture(t, 12)
 	ctx := context.Background()
 	rep, err := Verify(ctx, f.q, f.apply, Options{BatchSize: 4})
-	if err != nil || rep.Total != 12 || rep.PasswordsChecked != len(f.pws) || len(rep.Failures) != 0 {
+	if err != nil || rep.Total != 12 || rep.PasswordsChecked != len(f.pws) || rep.DatabasePasswordsChecked != f.dbs || f.dbs == 0 || len(rep.Failures) != 0 {
 		t.Fatalf("healthy: %+v %v", rep, err)
 	}
 
@@ -296,6 +307,14 @@ func TestVerifyOpensEveryKeyAndEveryStoredPassword(t *testing.T) {
 		t.Errorf("the report should say the keys are unknown: %+v", rep.Keys)
 	}
 
+	// The sealed password of a user's own database that does not open: a restored database that cannot be reached.
+	if _, err := f.pool.Exec(ctx, `update user_databases set password_enc = '\x0102030405'::bytea where user_id = $1`, f.ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	rep, err = Verify(ctx, f.q, f.apply, Options{})
+	if !errors.Is(err, ErrIncomplete) || len(rep.Failures) != 1 || rep.Failures[0].UserID != f.ids[0] || !strings.Contains(rep.Failures[0].Reason, "own database") {
+		t.Fatalf("damaged database password: %+v %v", rep, err)
+	}
 	// A stored password that does not open with its data key (a damaged backup).
 	id := f.ids[0]
 	if _, err := f.pool.Exec(ctx, `update user_secrets set imap_password_enc = '\x0102030405'::bytea where user_id=$1`, id); err != nil {

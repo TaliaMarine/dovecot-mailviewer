@@ -170,8 +170,12 @@ func TestSenderAddressesAreValidatedAndBounded(t *testing.T) {
 			t.Errorf("%.30q: %v", bad, err)
 		}
 	}
+	own, err := h.cfg.UserDB.For(ctx, id) // the user's own database, where the list lives
+	if err != nil {
+		t.Fatal(err)
+	}
 	for i := range 1000 {
-		if _, err := h.pool.Exec(ctx, "insert into image_senders (user_id, address) values ($1, $2)", id, fmt.Sprintf("s%d@example.test", i)); err != nil {
+		if _, err := own.Exec(ctx, "insert into image_senders (address) values ($1)", fmt.Sprintf("s%d@example.test", i)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -179,7 +183,7 @@ func TestSenderAddressesAreValidatedAndBounded(t *testing.T) {
 		t.Errorf("the 1001st sender: %v", err)
 	}
 	// The database refuses an address that is not lower case, whatever the code does.
-	if _, err := h.pool.Exec(ctx, "insert into image_senders (user_id, address) values ($1, 'UPPER@example.test')", id); err == nil {
+	if _, err := own.Exec(ctx, "insert into image_senders (address) values ('UPPER@example.test')"); err == nil {
 		t.Error("the table accepted a mixed-case address")
 	}
 }

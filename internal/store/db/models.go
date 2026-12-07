@@ -37,12 +37,6 @@ type AuditLogDefault struct {
 	RequestID    *string
 }
 
-type ImageSender struct {
-	UserID    int64
-	Address   string
-	CreatedAt time.Time
-}
-
 type Session struct {
 	IDHash          []byte
 	UserID          int64
@@ -72,6 +66,17 @@ type User struct {
 	Timezone       *string
 	CreatedAt      time.Time
 	LastLoginAt    *time.Time
+}
+
+type UserDatabase struct {
+	UserID        int64
+	DbName        string
+	RoleName      string
+	PasswordEnc   []byte
+	State         string
+	SchemaVersion *int64
+	CreatedAt     time.Time
+	ReadyAt       *time.Time
 }
 
 type UserSecret struct {

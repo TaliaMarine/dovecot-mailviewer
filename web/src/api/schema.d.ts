@@ -218,6 +218,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How far the search index of each folder is
+         * @description Reads the index only: it never contacts the mail server.
+         */
+        get: operations["get-sync"];
+        put?: never;
+        /**
+         * Look at the mail server again now
+         * @description Queues a pass and returns at once. Repeating it while one waits changes nothing.
+         */
+        post: operations["refresh-sync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -468,6 +492,49 @@ export interface components {
              */
             readonly $schema?: string;
             items: string[];
+        };
+        SyncMailbox: {
+            /** @description Left out of the index by the user: still readable live. */
+            excluded: boolean;
+            /** @description The last pass failed. Details are in the server's log, never here. */
+            failing: boolean;
+            /**
+             * Format: int64
+             * @description Messages the index holds.
+             */
+            indexed: number;
+            /** Format: date-time */
+            last_synced_at?: string;
+            /** @example INBOX */
+            name: string;
+            /**
+             * Format: int64
+             * @description Messages the mail server held when last looked at.
+             */
+            on_server: number;
+            /**
+             * Format: int64
+             * @description Messages still to fetch in the running pass.
+             */
+            pending: number;
+            /** @enum {string} */
+            special_use?: "archive" | "sent" | "trash" | "junk" | "drafts" | "flagged" | "all";
+            /**
+             * @description new: not looked at yet. syncing: a pass is running. ready: up to date as of last_synced_at. error: the last pass failed and will be tried again.
+             * @enum {string}
+             */
+            state: "new" | "syncing" | "ready" | "error";
+        };
+        SyncOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/SyncOutputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Some folder is not fully indexed yet, so search results may be missing mail. */
+            indexing: boolean;
+            mailboxes: components["schemas"]["SyncMailbox"][];
         };
     };
     responses: never;
@@ -1203,6 +1270,62 @@ export interface operations {
             };
             /** @description Bad Gateway */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "refresh-sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };

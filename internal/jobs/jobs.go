@@ -41,6 +41,12 @@ type Options struct {
 	Roles func(string) bool // config.Config.HasRole
 	// HeartbeatEvery schedules the heartbeat on the scheduler role. Zero means every minute.
 	HeartbeatEvery time.Duration
+	// Workers registers more kinds of job, on instances that run workers.
+	Workers func(*river.Workers)
+	// Queues adds queues next to the default one, on instances that run workers.
+	Queues map[string]river.QueueConfig
+	// Periodic adds jobs that are inserted on a schedule, on instances that run the scheduler.
+	Periodic []*river.PeriodicJob
 }
 
 // NewClient builds a River client for this instance's roles. It does not start it.
@@ -49,8 +55,14 @@ func NewClient(pool *pgxpool.Pool, o Options) (*river.Client[pgx.Tx], error) {
 	if o.Roles(config.RoleWorker) {
 		workers := river.NewWorkers()
 		river.AddWorker(workers, &heartbeatWorker{log: o.Log})
+		if o.Workers != nil {
+			o.Workers(workers)
+		}
 		cfg.Workers = workers
 		cfg.Queues = map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 10}}
+		for name, q := range o.Queues {
+			cfg.Queues[name] = q
+		}
 		if o.Roles(config.RoleScheduler) {
 			every := o.HeartbeatEvery
 			if every == 0 {
@@ -61,6 +73,7 @@ func NewClient(pool *pgxpool.Pool, o Options) (*river.Client[pgx.Tx], error) {
 				func() (river.JobArgs, *river.InsertOpts) { return HeartbeatArgs{}, nil },
 				&river.PeriodicJobOpts{},
 			)}
+			cfg.PeriodicJobs = append(cfg.PeriodicJobs, o.Periodic...)
 		}
 	}
 	c, err := river.NewClient(riverpgxv5.New(pool), cfg)

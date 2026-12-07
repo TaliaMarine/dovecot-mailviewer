@@ -8,6 +8,8 @@ Each phase ends with a **shippable, demoable increment** on the dev compose stac
 
 **P1 progress (2026-12-06).** Done: sign-in; connect-mailbox; the read-only IMAP path with its guard and pool; the live folder list and message list; the reader with sanitised HTML, attachments and source download; the first-page latency bar (15 ms against 1.5 s); hostile-mail tests. The image proxy with its SSRF guard is built too (remote images stay blocked until the reader chooses to load them, once or for a sender). Not yet: the app-only read state.
 
+**P2 progress (2026-12-06).** Done: per-user databases (`internal/userdb`: a database and role per user, made on first use, isolation tested, trusted senders moved into them; decisions DB-1 to DB-5, docs/ops/databases.md). The sync engine's metadata pass is built too (`internal/syncer`: newest-first batches, expunge and tombstones, flags by CONDSTORE, UIDVALIDITY reset, River jobs and a 2-minute poll; 10,000 messages in 1.7 s against a bar of 300/s; decisions SYNC-1 to SYNC-4, docs/ops/sync.md). Next: the text pass and full-text search, the query language, then the timeline scrubber and facets.
+
 **v1 cut line (G-44).** Everything through **P4** is v1: a usable, searchable, exportable, MCP-enabled archive. P5 onward is "later", in order, and each phase starts only when the previous acceptance criteria pass. P2 also has a **search quality gate** (05 §8), and P3 does not start until it passes.
 
 ```
