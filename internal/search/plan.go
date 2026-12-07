@@ -35,8 +35,7 @@ var specialUse = map[string]bool{"sent": true, "archive": true, "trash": true, "
 // compile plans a query: a statement that returns the matching messages, best match first, and at most limit of
 // them. The limit is the last parameter.
 func compile(q query.Query, now time.Time, limit int) (Plan, error) {
-	c := &compiler{now: now}
-	where, err := c.node(q.Root)
+	where, c, err := whereOf(q.Root, now)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -60,6 +59,16 @@ where %s
 order by rank desc, c.received_at desc, c.id desc
 limit %s`, rank, where, c.arg(int64(limit)))
 	return Plan{SQL: sql, Args: c.args}, nil
+}
+
+// whereOf compiles the condition of a query over the candidate messages (aliased c). A nil root matches everything.
+func whereOf(root query.Node, now time.Time) (string, *compiler, error) {
+	c := &compiler{now: now}
+	if root == nil {
+		return "true", c, nil
+	}
+	where, err := c.node(root)
+	return where, c, err
 }
 
 type compiler struct {

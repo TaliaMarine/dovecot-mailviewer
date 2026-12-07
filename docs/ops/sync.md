@@ -66,6 +66,10 @@ are. Fields the index cannot answer yet (`tag:`, `lens:`, `thread:`, `is:unread`
 character they start at, rather than matching nothing. An error reads, for example, `the tag: search is not available
 yet (character 8)`.
 
+The facet rail and the timeline are `GET /api/v1/search/facets` and `GET /api/v1/search/histogram`. The facets count
+folders, attachments and the total, each without the query's own filter for that facet (decisions FAC-1, FAC-2). The
+timeline counts matching messages per month, without the query's date terms (TL-1).
+
 Measured on alice's 10,000 messages, after `ANALYZE`: 2 to 25 ms per query. Not measured yet: the 100,000 messages that
 the plan's bar is set for, where the substring matches on subject, body and people will grow with the table.
 

@@ -20,6 +20,8 @@ const MaxQueryBytes = 500
 // ErrEmptyQuery means there was nothing to search for.
 var ErrEmptyQuery = errors.New("search: the query is empty")
 
+var errTooLong = errors.New("search: the query is too long")
+
 // Hit is one message that matches. Mailbox and UID say where to open it: the copy that is shown is the one in the
 // inbox if there is one, else the newest.
 type Hit struct {
@@ -52,7 +54,7 @@ func (s *Service) Search(ctx context.Context, userID int64, text string, limit i
 		return nil, ErrEmptyQuery
 	}
 	if len(text) > MaxQueryBytes {
-		return nil, errors.New("search: the query is too long")
+		return nil, errTooLong
 	}
 	if limit <= 0 || limit > 200 {
 		limit = 50
@@ -61,11 +63,7 @@ func (s *Service) Search(ctx context.Context, userID int64, text string, limit i
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now()
-	if s.Now != nil {
-		now = s.Now()
-	}
-	plan, err := compile(q, now, limit)
+	plan, err := compile(q, s.clock(), limit)
 	if err != nil {
 		return nil, err
 	}

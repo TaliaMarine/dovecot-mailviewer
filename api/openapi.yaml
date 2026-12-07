@@ -33,6 +33,20 @@ components:
         - size
         - inline
       type: object
+    AttachmentsStruct:
+      additionalProperties: false
+      properties:
+        with:
+          description: "Matching messages with attachments, counting as if the query had no has: terms."
+          format: int64
+          type: integer
+        without:
+          format: int64
+          type: integer
+      required:
+        - with
+        - without
+      type: object
     Build:
       additionalProperties: false
       properties:
@@ -146,6 +160,54 @@ components:
           format: uri
           type: string
       type: object
+    FacetMailbox:
+      additionalProperties: false
+      properties:
+        count:
+          format: int64
+          type: integer
+        name:
+          type: string
+        special_use:
+          enum:
+            - archive
+            - sent
+            - trash
+            - junk
+            - drafts
+            - flagged
+            - all
+          type: string
+      required:
+        - name
+        - count
+      type: object
+    FacetsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/FacetsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        attachments:
+          $ref: "#/components/schemas/AttachmentsStruct"
+        mailboxes:
+          description: "Folders, counting as if the query had no in: terms, so that choosing one does not hide the others."
+          items:
+            $ref: "#/components/schemas/FacetMailbox"
+          type: array
+        total:
+          description: Messages that match the whole query.
+          format: int64
+          type: integer
+      required:
+        - total
+        - mailboxes
+        - attachments
+      type: object
     Features:
       additionalProperties: false
       properties:
@@ -158,6 +220,39 @@ components:
       required:
         - ai
         - mcp
+      type: object
+    HistogramBucket:
+      additionalProperties: false
+      properties:
+        count:
+          format: int64
+          type: integer
+        month:
+          description: The month, yyyy-mm, in UTC.
+          examples:
+            - 2025-03
+          type: string
+      required:
+        - month
+        - count
+      type: object
+    HistogramOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/HistogramOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        buckets:
+          description: Oldest month first. Months with no matching mail are left out.
+          items:
+            $ref: "#/components/schemas/HistogramBucket"
+          type: array
+      required:
+        - buckets
       type: object
     MailboxInfo:
       additionalProperties: false
@@ -1237,6 +1332,68 @@ paths:
       security:
         - session: []
       summary: Search the messages in the index
+      tags:
+        - search
+  /search/facets:
+    get:
+      description: How many messages match the query, by folder and by attachment. Each count leaves out the query's own filter for that facet.
+      operationId: search-facets
+      parameters:
+        - description: The search so far. Empty means all mail.
+          explode: false
+          in: query
+          name: q
+          schema:
+            description: The search so far. Empty means all mail.
+            maxLength: 500
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FacetsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Counts for the facet rail
+      tags:
+        - search
+  /search/histogram:
+    get:
+      description: "The timeline's density: how many matching messages arrived in each month."
+      operationId: search-histogram
+      parameters:
+        - description: The search so far. Empty means all mail. Its own date terms are left out of the count.
+          explode: false
+          in: query
+          name: q
+          schema:
+            description: The search so far. Empty means all mail. Its own date terms are left out of the count.
+            maxLength: 500
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HistogramOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: How the matching mail is spread over time
       tags:
         - search
   /sync:

@@ -238,6 +238,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/search/facets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Counts for the facet rail
+         * @description How many messages match the query, by folder and by attachment. Each count leaves out the query's own filter for that facet.
+         */
+        get: operations["search-facets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/search/histogram": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How the matching mail is spread over time
+         * @description The timeline's density: how many matching messages arrived in each month.
+         */
+        get: operations["search-histogram"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sync": {
         parameters: {
             query?: never;
@@ -281,6 +321,15 @@ export interface components {
             inline: boolean;
             /** Format: int64 */
             size: number;
+        };
+        AttachmentsStruct: {
+            /**
+             * Format: int64
+             * @description Matching messages with attachments, counting as if the query had no has: terms.
+             */
+            with: number;
+            /** Format: int64 */
+            without: number;
         };
         Build: {
             /** @description Source revision. */
@@ -365,11 +414,53 @@ export interface components {
              */
             type: string;
         };
+        FacetMailbox: {
+            /** Format: int64 */
+            count: number;
+            name: string;
+            /** @enum {string} */
+            special_use?: "archive" | "sent" | "trash" | "junk" | "drafts" | "flagged" | "all";
+        };
+        FacetsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/FacetsOutputBody.json
+             */
+            readonly $schema?: string;
+            attachments: components["schemas"]["AttachmentsStruct"];
+            /** @description Folders, counting as if the query had no in: terms, so that choosing one does not hide the others. */
+            mailboxes: components["schemas"]["FacetMailbox"][];
+            /**
+             * Format: int64
+             * @description Messages that match the whole query.
+             */
+            total: number;
+        };
         Features: {
             /** @description Local AI is configured and reachable. */
             ai: boolean;
             /** @description The MCP endpoint is enabled. */
             mcp: boolean;
+        };
+        HistogramBucket: {
+            /** Format: int64 */
+            count: number;
+            /**
+             * @description The month, yyyy-mm, in UTC.
+             * @example 2025-03
+             */
+            month: string;
+        };
+        HistogramOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/HistogramOutputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Oldest month first. Months with no matching mail are left out. */
+            buckets: components["schemas"]["HistogramBucket"][];
         };
         MailboxInfo: {
             delimiter?: string;
@@ -1372,6 +1463,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SearchOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "search-facets": {
+        parameters: {
+            query?: {
+                /** @description The search so far. Empty means all mail. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FacetsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "search-histogram": {
+        parameters: {
+            query?: {
+                /** @description The search so far. Empty means all mail. Its own date terms are left out of the count. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistogramOutputBody"];
                 };
             };
             /** @description Error */

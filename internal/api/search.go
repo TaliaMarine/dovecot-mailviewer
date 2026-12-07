@@ -14,9 +14,58 @@ import (
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/search/query"
 )
 
-// SearchService is what the search endpoint needs.
+// SearchService is what the search endpoints need.
 type SearchService interface {
 	Search(ctx context.Context, userID int64, query string, limit int) ([]search.Hit, error)
+	Facets(ctx context.Context, userID int64, query string) (search.Facets, error)
+	Histogram(ctx context.Context, userID int64, query string) ([]search.Bucket, error)
+}
+
+// FacetMailbox is a folder and how many of the matching messages it holds.
+type FacetMailbox struct {
+	Name       string `json:"name"`
+	SpecialUse string `json:"special_use,omitempty" enum:"archive,sent,trash,junk,drafts,flagged,all"`
+	Count      int    `json:"count"`
+}
+
+// HistogramBucket is how many matching messages arrived in one month.
+type HistogramBucket struct {
+	Month string `json:"month" example:"2025-03" doc:"The month, yyyy-mm, in UTC."`
+	Count int    `json:"count"`
+}
+
+type facetsInput struct {
+	Query string `query:"q" maxLength:"500" doc:"The search so far. Empty means all mail."`
+}
+
+type facetsOutput struct {
+	Body struct {
+		Total       int            `json:"total" doc:"Messages that match the whole query."`
+		Mailboxes   []FacetMailbox `json:"mailboxes" nullable:"false" doc:"Folders, counting as if the query had no in: terms, so that choosing one does not hide the others."`
+		Attachments struct {
+			With    int `json:"with" doc:"Matching messages with attachments, counting as if the query had no has: terms."`
+			Without int `json:"without"`
+		} `json:"attachments"`
+	}
+}
+
+type histogramInput struct {
+	Query string `query:"q" maxLength:"500" doc:"The search so far. Empty means all mail. Its own date terms are left out of the count."`
+}
+
+type histogramOutput struct {
+	Body struct {
+		Buckets []HistogramBucket `json:"buckets" nullable:"false" doc:"Oldest month first. Months with no matching mail are left out."`
+	}
+}
+
+// queryError turns a query that cannot be read into a 400 that says where.
+func queryError(err error) error {
+	var qe *query.Error
+	if errors.As(err, &qe) {
+		return huma.Error400BadRequest(qe.Error())
+	}
+	return nil
 }
 
 // SearchPerson is a name and an address as the message gives them.
@@ -68,10 +117,8 @@ func registerSearch(api huma.API, svc SearchService, log *slog.Logger) {
 			if errors.Is(err, search.ErrEmptyQuery) {
 				return nil, huma.Error400BadRequest("Type something to search for.")
 			}
-			// A query that does not parse says where: the message carries the character, and never the whole query.
-			var qe *query.Error
-			if errors.As(err, &qe) {
-				return nil, huma.Error400BadRequest(qe.Error())
+			if qerr := queryError(err); qerr != nil {
+				return nil, qerr
 			}
 			return nil, mapError(log, err)
 		}
@@ -83,6 +130,57 @@ func registerSearch(api huma.API, svc SearchService, log *slog.Logger) {
 				ReceivedAt: h.ReceivedAt, Snippet: h.Snippet, HasAttachments: h.HasAttachments, Mailbox: h.Mailbox,
 				UID: h.UID, Rank: h.Rank,
 			})
+		}
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "search-facets", Method: http.MethodGet, Path: "/search/facets", Tags: []string{"search"}, Security: session,
+		Summary:     "Counts for the facet rail",
+		Description: "How many messages match the query, by folder and by attachment. Each count leaves out the query's own filter for that facet.",
+	}, func(ctx context.Context, in *facetsInput) (*facetsOutput, error) {
+		s, ok := auth.FromContext(ctx)
+		if !ok {
+			return nil, huma.Error401Unauthorized("Sign in to continue.")
+		}
+		f, err := svc.Facets(ctx, s.User.ID, in.Query)
+		if err != nil {
+			if qerr := queryError(err); qerr != nil {
+				return nil, qerr
+			}
+			return nil, mapError(log, err)
+		}
+		out := &facetsOutput{}
+		out.Body.Total = f.Total
+		out.Body.Mailboxes = make([]FacetMailbox, 0, len(f.Mailboxes))
+		for _, m := range f.Mailboxes {
+			out.Body.Mailboxes = append(out.Body.Mailboxes, FacetMailbox{Name: m.Name, SpecialUse: m.SpecialUse, Count: m.Count})
+		}
+		out.Body.Attachments.With = f.WithAttachments
+		out.Body.Attachments.Without = f.WithoutAttachment
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "search-histogram", Method: http.MethodGet, Path: "/search/histogram", Tags: []string{"search"}, Security: session,
+		Summary:     "How the matching mail is spread over time",
+		Description: "The timeline's density: how many matching messages arrived in each month.",
+	}, func(ctx context.Context, in *histogramInput) (*histogramOutput, error) {
+		s, ok := auth.FromContext(ctx)
+		if !ok {
+			return nil, huma.Error401Unauthorized("Sign in to continue.")
+		}
+		b, err := svc.Histogram(ctx, s.User.ID, in.Query)
+		if err != nil {
+			if qerr := queryError(err); qerr != nil {
+				return nil, qerr
+			}
+			return nil, mapError(log, err)
+		}
+		out := &histogramOutput{}
+		out.Body.Buckets = make([]HistogramBucket, 0, len(b))
+		for _, x := range b {
+			out.Body.Buckets = append(out.Body.Buckets, HistogramBucket{Month: x.Month, Count: x.Count})
 		}
 		return out, nil
 	})

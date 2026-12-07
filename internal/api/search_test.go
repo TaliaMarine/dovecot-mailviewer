@@ -20,6 +20,8 @@ import (
 )
 
 type fakeSearch struct {
+	facets    search.Facets
+	buckets   []search.Bucket
 	hits      []search.Hit
 	err       error
 	gotUser   int64
@@ -34,6 +36,15 @@ func (f *fakeSearch) Search(_ context.Context, u int64, q string, limit int) ([]
 	return f.hits, f.err
 }
 
+func (f *fakeSearch) Facets(_ context.Context, _ int64, _ string) (search.Facets, error) {
+	return f.facets, f.err
+}
+
+func (f *fakeSearch) Histogram(_ context.Context, _ int64, _ string) ([]search.Bucket, error) {
+	return f.buckets, f.err
+}
+
+// searchServe runs the search endpoints of the API with the given service, for the path and query in target.
 func searchServe(t *testing.T, f *fakeSearch, signedIn bool, target string) *httptest.ResponseRecorder {
 	t.Helper()
 	mux := http.NewServeMux()
@@ -46,7 +57,12 @@ func searchServe(t *testing.T, f *fakeSearch, signedIn bool, target string) *htt
 	})
 	registerSearch(a, f, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/search?"+target, nil))
+	path := "/api/v1/search"
+	if strings.HasPrefix(target, "/") {
+		path, target, _ = strings.Cut(target, "?")
+		path = "/api/v1" + path
+	}
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path+"?"+target, nil))
 	return w
 }
 
@@ -108,5 +124,41 @@ func TestSearchRefusesQueriesAndLimitsOutOfRange(t *testing.T) {
 	}
 	if f.callCount != 0 {
 		t.Errorf("the search ran for a request that should have been refused")
+	}
+}
+
+func TestFacetsCountTheFoldersAndAttachments(t *testing.T) {
+	f := &fakeSearch{facets: search.Facets{
+		Total:             5,
+		Mailboxes:         []search.MailboxCount{{Name: "INBOX", Count: 3}, {Name: "Archive", SpecialUse: "archive", Count: 2}},
+		WithAttachments:   1,
+		WithoutAttachment: 4,
+	}}
+	w := searchServe(t, f, true, "/search/facets?q=from:alice")
+	if w.Code != 200 {
+		t.Fatalf("%d: %s", w.Code, w.Body)
+	}
+	for _, want := range []string{`"total":5`, `"name":"Archive"`, `"special_use":"archive"`, `"count":3`, `"with":1`, `"without":4`} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("missing %s in %s", want, w.Body)
+		}
+	}
+	f.facets = search.Facets{}
+	if w := searchServe(t, f, true, "/search/facets"); !strings.Contains(w.Body.String(), `"mailboxes":[]`) {
+		t.Errorf("no folders must be an empty list: %s", w.Body)
+	}
+}
+
+func TestHistogramIsTheMonthsOldestFirst(t *testing.T) {
+	f := &fakeSearch{buckets: []search.Bucket{{Month: "2019-05", Count: 1}, {Month: "2025-03", Count: 3}}}
+	w := searchServe(t, f, true, "/search/histogram?q=budget")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"buckets":[{"month":"2019-05","count":1},{"month":"2025-03","count":3}]`) {
+		t.Fatalf("%d: %s", w.Code, w.Body)
+	}
+	if w := searchServe(t, &fakeSearch{}, false, "/search/histogram"); w.Code != http.StatusUnauthorized {
+		t.Errorf("signed out: %d", w.Code)
+	}
+	if w := searchServe(t, &fakeSearch{buckets: []search.Bucket{}}, true, "/search/histogram"); !strings.Contains(w.Body.String(), `"buckets":[]`) {
+		t.Errorf("no months must be an empty list: %s", w.Body)
 	}
 }
