@@ -209,7 +209,77 @@ async function choose(id: string | null, openReader = false) {
   if (openReader || smAndDown.value) readerOpen.value = id !== null
   await mail.select(id)
   pushState()
+  // Opening a message reads it, in this app (READ-2). The server's \Seen is not touched.
+  if (id) void setRead(id, true)
 }
+
+// ---- read state (G-03a): what the person has read in this app, never the server's \Seen ----
+/** The ids of the messages read in this app, as far as the screen knows. Answers from the server always win. */
+const readIds = shallowRef<Set<string>>(new Set())
+/** Ids already asked about, so that a folder page is looked up once. */
+const readAsked = new Set<string>()
+/** Counts every write of read state; each write is stamped with the count it got. */
+let writes = 0
+const lastWrite = new Map<string, number>()
+
+/**
+ * Applies what the server said about these ids, except for any that were written after the question was asked: a
+ * write made meanwhile is newer than an answer to an older question. Without this, a slow answer could undo a click.
+ */
+function applyRead(ids: string[], read: string[], asked: number) {
+  const have = new Set(readIds.value)
+  const yes = new Set(read)
+  for (const id of ids) {
+    if ((lastWrite.get(id) ?? 0) > asked) continue
+    if (yes.has(id)) have.add(id)
+    else have.delete(id)
+  }
+  readIds.value = have
+}
+
+/**
+ * Asks the server which of these messages are read in the app, in one request per 200. Folder rows are asked once; search
+ * results are asked every time they change, since their own answer may be older than a click made meanwhile.
+ */
+async function lookupRead(ids: string[], force = false) {
+  const fresh = force ? ids : ids.filter((id) => !readAsked.has(id))
+  if (!fresh.length) return
+  fresh.forEach((id) => readAsked.add(id))
+  for (let i = 0; i < fresh.length; i += 200) {
+    const chunk = fresh.slice(i, i + 200)
+    const asked = writes
+    const res = await api.POST('/read-state/lookup', { body: { ids: chunk } })
+    if (res.data) applyRead(chunk, res.data.read, asked)
+    else chunk.forEach((id) => readAsked.delete(id)) // try again next time
+  }
+}
+
+/** Marks a message read or unread in the app. The screen follows the server's answer. */
+async function setRead(id: string, read: boolean) {
+  const res = read
+    ? await api.PUT('/messages/{id}/read', { params: { path: { id } } })
+    : await api.DELETE('/messages/{id}/read', { params: { path: { id } } })
+  if (res.error) return
+  lastWrite.set(id, ++writes)
+  applyRead([id], read ? [id] : [], writes)
+}
+
+function toggleReadSelected() {
+  const id = mail.selectedId.value
+  if (id) void setRead(id, !readIds.value.has(id))
+}
+
+const readerRead = computed(() => !!mail.selectedId.value && readIds.value.has(mail.selectedId.value))
+function toggleReadOpen() {
+  const id = mail.selectedId.value
+  if (id) void setRead(id, !readIds.value.has(id))
+}
+
+watch(
+  () => mail.rows.value,
+  (rows) => void lookupRead(rows.map((r) => String(r.id))),
+)
+watch(search.hits, (hits) => void lookupRead(hits.map((h) => String(h.id)), true))
 
 const selIndex = computed(() => listRows.value.findIndex((r) => r.id === mail.selectedId.value))
 
@@ -235,6 +305,9 @@ function onKey(e: KeyboardEvent) {
     case 'k':
     case 'ArrowUp':
       move(-1)
+      break
+    case 'm':
+      toggleReadSelected()
       break
     case 'Enter':
     case 'o':
@@ -307,7 +380,7 @@ const status = computed(() => {
   const shown = Math.max(0, mail.total.value - hiddenInFolder.value)
   return `${shown.toLocaleString('en')} ${shown === 1 ? 'message' : 'messages'}`
 })
-const isRead = (r: LiveRow) => r.seen
+const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
 </script>
 
 <template>
@@ -484,10 +557,10 @@ const isRead = (r: LiveRow) => r.seen
         <LiveLensDialog ref="lensDialog" :lenses="lensState" />
 
         <section v-if="!smAndDown" class="readerpane" aria-label="Reader">
-          <LiveReader :message="mail.message.value" :loading="mail.loadingMessage.value" :error="mail.messageError.value" :image-error="mail.imageError.value" :show-back="false" :hidden="readerHidden" :hidden-by="readerHiddenBy" :ignore-error="ig.error.value" @ignore="ignoreOpen" @restore="showOpen" @load-images="mail.loadImages()" @trust-sender="(a) => mail.setSenderTrusted(a, true)" @forget-sender="(a) => mail.setSenderTrusted(a, false)" />
+          <LiveReader :message="mail.message.value" :loading="mail.loadingMessage.value" :error="mail.messageError.value" :image-error="mail.imageError.value" :show-back="false" :hidden="readerHidden" :hidden-by="readerHiddenBy" :ignore-error="ig.error.value" :read="readerRead" @toggle-read="toggleReadOpen" @ignore="ignoreOpen" @restore="showOpen" @load-images="mail.loadImages()" @trust-sender="(a) => mail.setSenderTrusted(a, true)" @forget-sender="(a) => mail.setSenderTrusted(a, false)" />
         </section>
         <section v-else-if="readerOpen && mail.selectedId.value" class="readerpane overlay" aria-label="Reader">
-          <LiveReader :message="mail.message.value" :loading="mail.loadingMessage.value" :error="mail.messageError.value" :image-error="mail.imageError.value" :show-back="true" :hidden="readerHidden" :hidden-by="readerHiddenBy" :ignore-error="ig.error.value" @back="readerOpen = false" @ignore="ignoreOpen" @restore="showOpen" @load-images="mail.loadImages()" @trust-sender="(a) => mail.setSenderTrusted(a, true)" @forget-sender="(a) => mail.setSenderTrusted(a, false)" />
+          <LiveReader :message="mail.message.value" :loading="mail.loadingMessage.value" :error="mail.messageError.value" :image-error="mail.imageError.value" :show-back="true" :hidden="readerHidden" :hidden-by="readerHiddenBy" :ignore-error="ig.error.value" :read="readerRead" @toggle-read="toggleReadOpen" @back="readerOpen = false" @ignore="ignoreOpen" @restore="showOpen" @load-images="mail.loadImages()" @trust-sender="(a) => mail.setSenderTrusted(a, true)" @forget-sender="(a) => mail.setSenderTrusted(a, false)" />
         </section>
       </main>
     </div>

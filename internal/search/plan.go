@@ -147,7 +147,8 @@ func compile(q query.Query, now time.Time, limit int, sc scope) (Plan, error) {
 			"ts_rank_cd(c.tsv_exact, websearch_to_tsquery('simple', unaccent(%s))))::real", joined, joined)
 	}
 	sql := fmt.Sprintf(`select c.id, c.subject, c.from_name, c.from_addr, c.sent_at, c.received_at, c.snippet, c.has_attachments,
-  loc.mailbox, loc.uid, loc.uidvalidity, loc.flags, %s as rank
+  loc.mailbox, loc.uid, loc.uidvalidity, loc.flags, %s as rank,
+  exists (select 1 from read_state rs where rs.content_id = c.id) as is_read
 from contents c
 join lateral (
   select m.name as mailbox, l.uid, l.uidvalidity, l.flags
@@ -464,8 +465,12 @@ func (c *compiler) is(n *query.Field) (string, error) {
 	if v == "ignored" {
 		return c.hidden()
 	}
-	if v == "unread" || v == "read" {
-		return "", &query.Error{At: n.At, Msg: "is:" + v + " needs the app's own read state, which is not built yet"}
+	// Read state is the app's own (G-03a): a message is read when it has a row in read_state.
+	switch v {
+	case "read":
+		return "exists (select 1 from read_state rs where rs.content_id = c.id)", nil
+	case "unread":
+		return "not exists (select 1 from read_state rs where rs.content_id = c.id)", nil
 	}
 	flag := map[string]string{"flagged": `\Flagged`, "answered": `\Answered`, "draft": `\Draft`}[v]
 	if flag == "" {

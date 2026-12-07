@@ -39,6 +39,8 @@ type Hit struct {
 	UIDValidity    uint32
 	// The copy's state, as the server last reported it.
 	Seen, Flagged, Answered bool
+	// Read is the app's own read state (G-03a), not the server's \Seen.
+	Read bool
 	// Why the message is hidden, for the Ignored view: by hand, and the names of the rules that match it.
 	IgnoredByHand bool
 	IgnoredBy     []string
@@ -94,7 +96,7 @@ func (s *Service) Search(ctx context.Context, userID int64, text string, limit i
 		var fromName, fromAddr, snippet *string
 		var flags []string
 		if err := rows.Scan(&h.ID, &h.Subject, &fromName, &fromAddr, &h.SentAt, &h.ReceivedAt, &snippet, &h.HasAttachments,
-			&h.Mailbox, &uid, &validity, &flags, &h.Rank); err != nil {
+			&h.Mailbox, &uid, &validity, &flags, &h.Rank, &h.Read); err != nil {
 			return nil, err
 		}
 		h.UID, h.UIDValidity = uint32(uid), uint32(validity)

@@ -103,6 +103,11 @@ type Owner struct {
 	CreatedAt time.Time
 }
 
+type ReadState struct {
+	ContentID int64
+	ReadAt    time.Time
+}
+
 type Suppression struct {
 	ContentID int64
 	Kind      string

@@ -47,7 +47,9 @@ type Options struct {
 	Ignore IgnoreService
 	// Lenses are saved queries with live counts. Nil leaves the endpoints out.
 	Lenses LensService
-	Log    *slog.Logger
+	// Read is the app's own read state. Nil leaves the endpoints out.
+	Read ReadService
+	Log  *slog.Logger
 	// MailDocOnly registers the mailbox operations without a service, only so they appear in the document.
 	MailDocOnly bool
 }
@@ -155,6 +157,9 @@ func New(mux *http.ServeMux, b Build, opt Options) huma.API {
 	}
 	if opt.Lenses != nil || opt.MailDocOnly {
 		registerLenses(api, opt.Lenses, log)
+	}
+	if opt.Read != nil || opt.MailDocOnly {
+		registerRead(api, opt.Read, log)
 	}
 
 	return api

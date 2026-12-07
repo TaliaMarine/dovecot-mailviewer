@@ -18,8 +18,10 @@ const props = defineProps<{
   hidden?: boolean
   hiddenBy?: string
   ignoreError?: Problem | null
+  /** Read in this app. */
+  read?: boolean
 }>()
-const emit = defineEmits<{ back: []; loadImages: []; trustSender: [address: string]; forgetSender: [address: string]; ignore: []; restore: [] }>()
+const emit = defineEmits<{ back: []; loadImages: []; trustSender: [address: string]; forgetSender: [address: string]; ignore: []; restore: []; toggleRead: [] }>()
 
 const { setFrame, hoverUrl, frameHeight, onLoad } = useMailFrame({ navigate: true })
 // The frame may only reach the image proxy, and only when the server proxied images in this very message.
@@ -71,6 +73,7 @@ const shown = computed(() => (props.message?.attachments ?? []).filter((a) => !a
         </p>
       </div>
       <p v-else class="actions">
+        <button type="button" class="act" @click="emit('toggleRead')">{{ read ? 'Mark as unread' : 'Mark as read' }}</button>
         <button type="button" class="act" @click="emit('ignore')">Ignore this message</button>
       </p>
       <p v-if="ignoreError" class="problem inline" role="alert">{{ describe(ignoreError) }}</p>

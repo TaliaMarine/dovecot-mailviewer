@@ -7,7 +7,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const hit = (n: number, extra: object = {}) => ({
   id: n, subject: `Subject ${n}`, from: { name: `Sender ${n}`, address: `s${n}@x.example` }, sent_at: '2025-03-02T10:00:00Z',
   received_at: '2025-03-02T10:00:00Z', snippet: `snippet ${n}`, has_attachments: n === 1, mailbox: 'INBOX', uid: n,
-  message_id: `msg_${n}`, seen: n % 2 === 0, flagged: n === 1, answered: false, rank: 1, ...extra,
+  message_id: `msg_${n}`, seen: n % 2 === 0, read: n % 2 === 0, flagged: n === 1, answered: false, rank: 1, ...extra,
 })
 
 const facets = (total: number) => ({
@@ -46,7 +46,7 @@ function ok(q: string) {
 
 describe('hits as list rows', () => {
   it('shows the sender, subject, snippet, state and the id that opens the message', () => {
-    const row = hitRow(hit(4, { seen: false, flagged: true, has_attachments: true }) as never)
+    const row = hitRow(hit(4, { read: false, flagged: true, has_attachments: true }) as never)
     expect(row).toMatchObject({ id: 'msg_4', fromName: 'Sender 4', subject: 'Subject 4', snippet: 'snippet 4', seen: false, flagged: true, hasAttachments: true })
     expect(row.date).toBe(Date.parse('2025-03-02T10:00:00Z'))
   })

@@ -342,6 +342,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/messages/{id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mark a message read, in this app
+         * @description The server's own \Seen flag is never changed.
+         */
+        put: operations["mark-read"];
+        post?: never;
+        /**
+         * Mark a message unread, in this app
+         * @description The server's own \Seen flag is never changed.
+         */
+        delete: operations["mark-unread"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/meta": {
         parameters: {
             query?: never;
@@ -376,6 +400,26 @@ export interface paths {
         get: operations["proxy-image"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/read-state/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Which of these messages are read in this app
+         * @description For a page of the folder list, whose rows come from the server. It only reads.
+         */
+        post: operations["read-state-lookup"];
         delete?: never;
         options?: never;
         head?: never;
@@ -913,6 +957,26 @@ export interface components {
             received_at: string;
             subject: string;
         };
+        ReadLookupInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/ReadLookupInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Message ids to look up: a page of a folder list. */
+            ids: string[] | null;
+        };
+        ReadLookupOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/ReadLookupOutputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Of those, the ids of the messages read in this app. */
+            read: string[];
+        };
         RestoredOutputBody: {
             /**
              * Format: uri
@@ -958,6 +1022,8 @@ export interface components {
              * @description How well it matches. Higher is better.
              */
             rank: number;
+            /** @description Read in this app: the app's own state, which is what the list shows as read. */
+            read: boolean;
             /** Format: date-time */
             received_at: string;
             /** @description The server's \Seen flag. Reading in this app never changes it. */
@@ -2057,6 +2123,66 @@ export interface operations {
             };
         };
     };
+    "mark-read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A message id, as the search and the list give it. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "mark-unread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A message id, as the search and the list give it. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-meta": {
         parameters: {
             query?: never;
@@ -2163,6 +2289,39 @@ export interface operations {
             };
             /** @description Bad Gateway */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "read-state-lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadLookupInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadLookupOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };

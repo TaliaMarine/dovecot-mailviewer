@@ -88,6 +88,7 @@ type SearchHit struct {
 	UID            uint32       `json:"uid" doc:"The message's UID in that folder."`
 	MessageID      string       `json:"message_id" doc:"The id that GET /messages/{id} takes, to open the message."`
 	Seen           bool         `json:"seen" doc:"The server's \\Seen flag. Reading in this app never changes it."`
+	Read           bool         `json:"read" doc:"Read in this app: the app's own state, which is what the list shows as read."`
 	Flagged        bool         `json:"flagged"`
 	Answered       bool         `json:"answered"`
 	IgnoredByHand  bool         `json:"ignored_by_hand,omitempty" doc:"Hidden by a manual ignore. Set only in the Ignored view."`
@@ -137,7 +138,7 @@ func registerSearch(api huma.API, svc SearchService, log *slog.Logger) {
 				ReceivedAt: h.ReceivedAt, Snippet: h.Snippet, HasAttachments: h.HasAttachments, Mailbox: h.Mailbox,
 				UID: h.UID, Rank: h.Rank,
 				MessageID: mailbox.EncodeID(h.Mailbox, h.UIDValidity, h.UID),
-				Seen:      h.Seen, Flagged: h.Flagged, Answered: h.Answered,
+				Seen:      h.Seen, Read: h.Read, Flagged: h.Flagged, Answered: h.Answered,
 				IgnoredByHand: h.IgnoredByHand, IgnoredBy: h.IgnoredBy,
 			})
 		}

@@ -786,6 +786,45 @@ components:
         - from
         - received_at
       type: object
+    ReadLookupInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/ReadLookupInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        ids:
+          description: "Message ids to look up: a page of a folder list."
+          items:
+            type: string
+          maxItems: 200
+          type:
+            - array
+            - "null"
+      required:
+        - ids
+      type: object
+    ReadLookupOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/ReadLookupOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        read:
+          description: Of those, the ids of the messages read in this app.
+          items:
+            type: string
+          type: array
+      required:
+        - read
+      type: object
     RestoredOutputBody:
       additionalProperties: false
       properties:
@@ -856,6 +895,9 @@ components:
           description: How well it matches. Higher is better.
           format: float
           type: number
+        read:
+          description: "Read in this app: the app's own state, which is what the list shows as read."
+          type: boolean
         received_at:
           format: date-time
           type: string
@@ -887,6 +929,7 @@ components:
         - uid
         - message_id
         - seen
+        - read
         - flagged
         - answered
         - rank
@@ -1864,6 +1907,57 @@ paths:
       summary: The message source, as an .eml download
       tags:
         - mailbox
+  /messages/{id}/read:
+    delete:
+      description: The server's own \Seen flag is never changed.
+      operationId: mark-unread
+      parameters:
+        - description: A message id, as the search and the list give it.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: A message id, as the search and the list give it.
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Mark a message unread, in this app
+      tags:
+        - read
+    put:
+      description: The server's own \Seen flag is never changed.
+      operationId: mark-read
+      parameters:
+        - description: A message id, as the search and the list give it.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: A message id, as the search and the list give it.
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Mark a message read, in this app
+      tags:
+        - read
   /meta:
     get:
       description: Public. Used by the SPA to check connectivity and show the version.
@@ -1954,6 +2048,34 @@ paths:
       summary: A remote image of a message, fetched on the reader's behalf
       tags:
         - images
+  /read-state/lookup:
+    post:
+      description: For a page of the folder list, whose rows come from the server. It only reads.
+      operationId: read-state-lookup
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReadLookupInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadLookupOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Which of these messages are read in this app
+      tags:
+        - read
   /search:
     get:
       description: Searches the subject, the people and the text of the messages that the index holds. A message is found by its subject as soon as its metadata is indexed, and by its text once the text is read. Folders left out of the index, and messages with no copy left on the server, are never returned.

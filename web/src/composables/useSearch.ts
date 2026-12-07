@@ -30,7 +30,7 @@ export function hitRow(h: SearchHit): LiveRow {
     snippet: h.snippet,
     date: Date.parse(h.sent_at ?? '') || Date.parse(h.received_at) || 0,
     hasAttachments: h.has_attachments,
-    seen: h.seen,
+    seen: h.read,
     flagged: h.flagged,
     answered: h.answered,
     ...(hiddenBy ? { hiddenBy } : {}),

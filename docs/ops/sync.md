@@ -56,14 +56,14 @@ subject and size), not by folder and UID. A message that is moved or copied betw
   `word*` matches the start of a word;
 - `from:`, `to:`, `cc:`, `participant:`, `subject:`, `body:`, `list:` (substring matches; `from:@acme.test` is a domain);
 - `in:INBOX`, `in:"Projects/Q4"` or a kind of folder such as `in:sent` and `in:archive`, and `in:any`;
-- `is:flagged`, `is:answered`, `has:attachment`;
+- `is:flagged`, `is:answered` (the server's flags), `is:read` and `is:unread` (the app's own read state), `has:attachment`;
 - `after:2025-03-01`, `before:2025-06-30`, `date:2025`, `date:2025-03`, `newer:30d`, `older:2y`;
 - `size:>5MB`, `size:<800KB`, `size:>=2048` (units are powers of 1024).
 - `lens:"Name"`: another lens, written into the query (see Lenses). A lens that refers back to itself is refused.
 
 Results are the best match first, then the newest, each with the folder and UID to open the message from. Only messages
 with a copy on the server are returned, and messages that live only in folders the user has left out of the index never
-are. Fields the index cannot answer yet (`tag:`, `thread:`, `is:unread`, and the rest) are refused with the
+are. Fields the index cannot answer yet (`tag:`, `thread:`, `is:vip`, and the rest) are refused with the
 character they start at, rather than matching nothing. An error reads, for example, `the tag: search is not available
 yet (character 8)`.
 

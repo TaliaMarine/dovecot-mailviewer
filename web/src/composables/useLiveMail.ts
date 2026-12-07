@@ -12,7 +12,7 @@ type Api = ReturnType<typeof createApi>
 export interface LiveRow extends ListRow {
   id: string
   hasAttachments: boolean
-  /** The server's \Seen flag. This app never changes it. */
+  /** Read in this app (G-03a). The list fills this in from the app's own state; the server's \Seen is not shown as read. */
   seen: boolean
   flagged: boolean
   answered: boolean
