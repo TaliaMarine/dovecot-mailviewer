@@ -358,5 +358,9 @@ func ocrFor(cfg config.Config) *extract.OCR {
 	if cfg.OCR == "off" {
 		return nil
 	}
-	return extract.NewOCR(cfg.Tesseract, cfg.PdfToPPM)
+	o := extract.NewOCR(cfg.Tesseract, cfg.PdfToPPM)
+	if o != nil {
+		o.Lang = cfg.OCRLang
+	}
+	return o
 }

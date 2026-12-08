@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -69,7 +70,9 @@ type Config struct {
 	// OCR reads the text of pictures and of PDFs that are scans, in a job of its own (docs/spec/04 §3, G-18). "auto" (the
 	// default) turns it on when tesseract is found, "off" turns it off. Tesseract and pdftoppm are looked for on the PATH
 	// unless FRK_TESSERACT and FRK_PDFTOPPM give their paths.
-	OCR       string `koanf:"ocr"`
+	OCR string `koanf:"ocr"`
+	// OCRLang is tesseract's language, or several joined with +, such as eng+nld+fra. Each needs its data file installed.
+	OCRLang   string `koanf:"ocr_lang"`
 	Tesseract string `koanf:"tesseract"`
 	PdfToPPM  string `koanf:"pdftoppm"`
 
@@ -119,6 +122,7 @@ var defaults = map[string]any{
 
 	"watch_folder": "INBOX",
 	"ocr":          "auto",
+	"ocr_lang":     "eng",
 
 	"auth_rate_limit_rps":   0.5,
 	"auth_rate_limit_burst": 10,
@@ -176,6 +180,9 @@ func load(environ []string) (Config, error) {
 	c.UserGroups = splitPlain(k.String("user_groups"))
 	if strings.EqualFold(strings.TrimSpace(c.WatchFolder), "none") {
 		c.WatchFolder = "" // the watch is off: every folder is read by the poll
+	}
+	if !ocrLangPattern.MatchString(c.OCRLang) {
+		return Config{}, fmt.Errorf("FRK_OCR_LANG must be tesseract language codes joined with +, such as eng+nld+fra, not %q", c.OCRLang)
 	}
 	switch c.OCR = strings.ToLower(strings.TrimSpace(c.OCR)); c.OCR {
 	case "auto", "off":
@@ -280,3 +287,7 @@ func (c Config) Redacted() ([]byte, error) {
 	}
 	return json.MarshalIndent(c, "", "  ")
 }
+
+// ocrLangPattern is what tesseract's -l takes: language codes (eng, nld, chi_sim) joined with +. It is checked because it
+// ends up on a command line, where a leading dash would be an option.
+var ocrLangPattern = regexp.MustCompile(`^[a-z][a-z_]{2,15}(\+[a-z][a-z_]{2,15})*$`)

@@ -48,6 +48,15 @@ func TestOCRIsAutoOrOff(t *testing.T) {
 	if _, err = load([]string{"FRK_OCR=maybe"}); err == nil {
 		t.Fatal("an unknown value must be refused")
 	}
+	c, err = load([]string{"FRK_OCR_LANG=eng+nld+fra"})
+	if err != nil || c.OCRLang != "eng+nld+fra" {
+		t.Fatalf("several languages: %+v %v", c, err)
+	}
+	for _, bad := range []string{"-c tessedit", "eng nld", "ENG", "e", "eng+", ""} {
+		if _, err = load([]string{"FRK_OCR_LANG=" + bad}); err == nil {
+			t.Fatalf("%q must be refused: it ends up on a command line", bad)
+		}
+	}
 }
 
 func TestEnvOverridesAndRoles(t *testing.T) {

@@ -136,8 +136,9 @@ only loses its own text.
 
 Pictures and PDFs that are scans are read by a job on its own queue (`ocr`, one worker), with `tesseract`; PDF pages are
 turned into pictures by `pdftoppm` (poppler). Both are looked for on the PATH, or at `FRK_TESSERACT` and `FRK_PDFTOPPM`.
-`FRK_OCR=off` turns it off; with no `tesseract` it is off by itself, and the attachments say "waiting for OCR". Only
-English is read, and only the first 5 pages of a PDF. The job fetches each message again from the server, since
+`FRK_OCR=off` turns it off; with no `tesseract` it is off by itself, and the attachments say "waiting for OCR". English is read
+unless `FRK_OCR_LANG` names more (`eng+nld+fra`; their tesseract data files must be installed), and only the first 5 pages
+of a PDF. The job fetches each message again from the server, since
 attachments are not kept (decisions OCR-1 to OCR-4).
 
 ## Reading the results
