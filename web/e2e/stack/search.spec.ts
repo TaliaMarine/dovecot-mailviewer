@@ -97,6 +97,8 @@ test.describe('searching the index', () => {
     // index has caught up, which the wait for the index covers.
     await search(page, 'Jaarrapport')
     await expect(page.getByRole('option', { name: /Rapport met bijlage/ }).first()).toBeVisible()
+    // The list marks where the word is: here it is only in the attachment's text.
+    await expect(page.locator('mark.hit', { hasText: /jaarrapport/i }).first()).toBeVisible()
     await search(page, 'has:pdf')
     await expect(page.locator('.count')).toContainText(/[1-9]\d* results?/)
   })

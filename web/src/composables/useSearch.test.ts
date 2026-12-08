@@ -51,6 +51,15 @@ describe('hits as list rows', () => {
     expect(row.date).toBe(Date.parse('2025-03-02T10:00:00Z'))
   })
 
+  it('carries the marked parts of the subject and the snippet, when the server sent them', () => {
+    expect(hitRow(hit(5) as never).snippetParts).toBeUndefined()
+    const row = hitRow(
+      hit(5, { subject_parts: [{ text: 'The ' }, { text: 'invoice', match: true }], snippet_parts: [{ text: 'pay ' }, { text: '4471', match: true }] }) as never,
+    )
+    expect(row.subjectParts).toEqual([{ text: 'The ' }, { text: 'invoice', match: true }])
+    expect(row.snippetParts?.[1]).toEqual({ text: '4471', match: true })
+  })
+
   it('says why a hit is hidden, when it is', () => {
     expect(hitRow(hit(6) as never).hiddenBy).toBeUndefined()
     expect(hitRow(hit(6, { ignored_by_hand: true }) as never).hiddenBy).toBe('by hand')

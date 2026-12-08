@@ -5,6 +5,7 @@ import { useBoxSize } from '@/composables/useBoxSize'
 import { mdiPaperclip } from '@mdi/js'
 import { NOW } from '@/prototype/data'
 import type { Density } from '@/stores/mail'
+import MarkedText from './MarkedText.vue'
 import type { ListRow } from './listrow'
 
 const props = defineProps<{
@@ -126,16 +127,16 @@ function label(m: T): string {
           <div class="two">
             <div class="l1">
               <span class="from">{{ m.fromName }}</span>
-              <span class="subj">{{ m.subject }}</span>
+              <span class="subj"><MarkedText :text="m.subject" :parts="m.subjectParts" /></span>
             </div>
             <div class="l2">
-              <span class="snip">{{ m.snippet }}</span>
+              <span class="snip"><MarkedText :text="m.snippet" :parts="m.snippetParts" /></span>
             </div>
           </div>
         </template>
         <template v-else>
           <span class="from">{{ m.fromName }}</span>
-          <span class="subj">{{ m.subject }}<span class="snip"> — {{ m.snippet }}</span></span>
+          <span class="subj"><MarkedText :text="m.subject" :parts="m.subjectParts" /><span class="snip"> — <MarkedText :text="m.snippet" :parts="m.snippetParts" /></span></span>
         </template>
         <svg v-if="hasAtt(m)" class="att" viewBox="0 0 24 24" role="img" aria-label="Has attachment"><path :d="mdiPaperclip" /></svg>
         <time class="when tnum" :datetime="new Date(m.date).toISOString()">{{ when(m.date) }}</time>

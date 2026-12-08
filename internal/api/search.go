@@ -94,26 +94,45 @@ type SearchPerson struct {
 	Address string `json:"address,omitempty"`
 }
 
+// SnippetPart is a stretch of the subject or of the text, and whether it is one of the words searched for.
+type SnippetPart struct {
+	Text  string `json:"text"`
+	Match bool   `json:"match,omitempty" doc:"One of the words searched for."`
+}
+
+func partsOf(in []search.Part) []SnippetPart {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]SnippetPart, len(in))
+	for i, p := range in {
+		out[i] = SnippetPart{Text: p.Text, Match: p.Match}
+	}
+	return out
+}
+
 // SearchHit is one message that matches.
 type SearchHit struct {
-	ID             int64        `json:"id" doc:"The message in the index. Stable across folders, moves and rebuilds."`
-	Subject        string       `json:"subject"`
-	From           SearchPerson `json:"from"`
-	SentAt         *time.Time   `json:"sent_at,omitempty" doc:"The Date header, when it is sane."`
-	ReceivedAt     time.Time    `json:"received_at"`
-	Snippet        string       `json:"snippet" doc:"The start of the text, without quotations. Empty until the text is read."`
-	HasAttachments bool         `json:"has_attachments"`
-	Mailbox        string       `json:"mailbox" example:"INBOX" doc:"The folder to open the message from."`
-	UID            uint32       `json:"uid" doc:"The message's UID in that folder."`
-	MessageID      string       `json:"message_id" doc:"The id that GET /messages/{id} takes, to open the message."`
-	Seen           bool         `json:"seen" doc:"The server's \\Seen flag. Reading in this app never changes it."`
-	ThreadID       int64        `json:"thread_id,omitempty" doc:"The conversation the message is in. Search for thread:<id> to list all of it."`
-	Read           bool         `json:"read" doc:"Read in this app: the app's own state, which is what the list shows as read."`
-	Flagged        bool         `json:"flagged"`
-	Answered       bool         `json:"answered"`
-	IgnoredByHand  bool         `json:"ignored_by_hand,omitempty" doc:"Hidden by a manual ignore. Set only in the Ignored view."`
-	IgnoredBy      []string     `json:"ignored_by,omitempty" doc:"Names of the rules that hide this message. Set only in the Ignored view."`
-	Rank           float32      `json:"rank" doc:"How well it matches. Higher is better."`
+	ID             int64         `json:"id" doc:"The message in the index. Stable across folders, moves and rebuilds."`
+	Subject        string        `json:"subject"`
+	From           SearchPerson  `json:"from"`
+	SentAt         *time.Time    `json:"sent_at,omitempty" doc:"The Date header, when it is sane."`
+	ReceivedAt     time.Time     `json:"received_at"`
+	Snippet        string        `json:"snippet" doc:"The start of the text, without quotations. Empty until the text is read."`
+	SnippetParts   []SnippetPart `json:"snippet_parts,omitempty" doc:"The snippet cut at the words searched for, when some of them are in the text (or in the attachments' text). Its text is the snippet."`
+	SubjectParts   []SnippetPart `json:"subject_parts,omitempty" doc:"The subject cut at the words searched for, when some of them are in it."`
+	HasAttachments bool          `json:"has_attachments"`
+	Mailbox        string        `json:"mailbox" example:"INBOX" doc:"The folder to open the message from."`
+	UID            uint32        `json:"uid" doc:"The message's UID in that folder."`
+	MessageID      string        `json:"message_id" doc:"The id that GET /messages/{id} takes, to open the message."`
+	Seen           bool          `json:"seen" doc:"The server's \\Seen flag. Reading in this app never changes it."`
+	ThreadID       int64         `json:"thread_id,omitempty" doc:"The conversation the message is in. Search for thread:<id> to list all of it."`
+	Read           bool          `json:"read" doc:"Read in this app: the app's own state, which is what the list shows as read."`
+	Flagged        bool          `json:"flagged"`
+	Answered       bool          `json:"answered"`
+	IgnoredByHand  bool          `json:"ignored_by_hand,omitempty" doc:"Hidden by a manual ignore. Set only in the Ignored view."`
+	IgnoredBy      []string      `json:"ignored_by,omitempty" doc:"Names of the rules that hide this message. Set only in the Ignored view."`
+	Rank           float32       `json:"rank" doc:"How well it matches. Higher is better."`
 }
 
 type searchInput struct {
@@ -155,7 +174,7 @@ func registerSearch(api huma.API, svc SearchService, log *slog.Logger) {
 		for _, h := range hits {
 			out.Body.Hits = append(out.Body.Hits, SearchHit{
 				ID: h.ID, Subject: h.Subject, From: SearchPerson{Name: h.FromName, Address: h.FromAddr}, SentAt: h.SentAt,
-				ReceivedAt: h.ReceivedAt, Snippet: h.Snippet, HasAttachments: h.HasAttachments, Mailbox: h.Mailbox,
+				ReceivedAt: h.ReceivedAt, Snippet: h.Snippet, SnippetParts: partsOf(h.SnippetParts), SubjectParts: partsOf(h.SubjectParts), HasAttachments: h.HasAttachments, Mailbox: h.Mailbox,
 				UID: h.UID, Rank: h.Rank,
 				MessageID: mailbox.EncodeID(h.Mailbox, h.UIDValidity, h.UID),
 				Seen:      h.Seen, Read: h.Read, ThreadID: h.ThreadID, Flagged: h.Flagged, Answered: h.Answered,

@@ -911,8 +911,22 @@ components:
         snippet:
           description: The start of the text, without quotations. Empty until the text is read.
           type: string
+        snippet_parts:
+          description: The snippet cut at the words searched for, when some of them are in the text (or in the attachments' text). Its text is the snippet.
+          items:
+            $ref: "#/components/schemas/SnippetPart"
+          type:
+            - array
+            - "null"
         subject:
           type: string
+        subject_parts:
+          description: The subject cut at the words searched for, when some of them are in it.
+          items:
+            $ref: "#/components/schemas/SnippetPart"
+          type:
+            - array
+            - "null"
         thread_id:
           description: The conversation the message is in. Search for thread:<id> to list all of it.
           format: int64
@@ -979,6 +993,17 @@ components:
           type: array
       required:
         - items
+      type: object
+    SnippetPart:
+      additionalProperties: false
+      properties:
+        match:
+          description: One of the words searched for.
+          type: boolean
+        text:
+          type: string
+      required:
+        - text
       type: object
     SuggestOutputBody:
       additionalProperties: false

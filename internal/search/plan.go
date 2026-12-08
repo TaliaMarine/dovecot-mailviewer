@@ -22,6 +22,9 @@ import (
 type Plan struct {
 	SQL  string
 	Args []any
+	// Words are the positive words and phrases of the query, in the form websearch_to_tsquery reads: what the hits are
+	// highlighted with.
+	Words []string
 }
 
 // notYet names the fields of the language that the data model has but nothing fills yet. They are refused with a
@@ -160,7 +163,7 @@ join lateral (
 where %s
 order by rank desc, c.received_at desc, c.id desc
 limit %s`, rank, prefer, where, c.arg(int64(limit)))
-	return Plan{SQL: sql, Args: c.args}, nil
+	return Plan{SQL: sql, Args: c.args, Words: c.words}, nil
 }
 
 // whereOf compiles the condition of a query over the candidate messages (aliased c), with the visibility its view

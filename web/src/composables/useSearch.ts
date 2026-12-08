@@ -28,6 +28,8 @@ export function hitRow(h: SearchHit): LiveRow {
     fromName: from.name || from.address || '(unknown sender)',
     subject: h.subject || '(no subject)',
     snippet: h.snippet,
+    ...(h.subject_parts?.length ? { subjectParts: h.subject_parts } : {}),
+    ...(h.snippet_parts?.length ? { snippetParts: h.snippet_parts } : {}),
     date: Date.parse(h.sent_at ?? '') || Date.parse(h.received_at) || 0,
     hasAttachments: h.has_attachments,
     seen: h.read,

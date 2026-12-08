@@ -77,6 +77,7 @@ func TestSearchReturnsTheHitsOfTheSignedInUser(t *testing.T) {
 	f := &fakeSearch{hits: []search.Hit{{
 		ID: 42, Subject: "Invoice 4471", FromName: "Acme", FromAddr: "billing@acme.test", SentAt: &sent,
 		ReceivedAt: sent, Snippet: "Please pay 4471 by Friday.", HasAttachments: true, Mailbox: "INBOX", UID: 9, Rank: 0.5,
+		SnippetParts: []search.Part{{Text: "Please pay "}, {Text: "4471", Match: true}, {Text: " by Friday."}},
 	}}}
 	w := searchServe(t, f, true, url.Values{"q": {"invoice 4471"}}.Encode())
 	if w.Code != 200 || f.gotUser != 7 || f.gotQuery != "invoice 4471" || f.gotLimit != 50 {
@@ -86,6 +87,7 @@ func TestSearchReturnsTheHitsOfTheSignedInUser(t *testing.T) {
 		`"id":42`, `"subject":"Invoice 4471"`, `"name":"Acme"`, `"address":"billing@acme.test"`,
 		`"sent_at":"2025-03-20T09:00:00Z"`, `"snippet":"Please pay 4471 by Friday."`, `"has_attachments":true`,
 		`"mailbox":"INBOX"`, `"uid":9`,
+		`"snippet_parts":[{"text":"Please pay "},{"text":"4471","match":true},{"text":" by Friday."}]`,
 	} {
 		if !strings.Contains(w.Body.String(), want) {
 			t.Errorf("missing %s in %s", want, w.Body)

@@ -1055,7 +1055,11 @@ export interface components {
             sent_at?: string;
             /** @description The start of the text, without quotations. Empty until the text is read. */
             snippet: string;
+            /** @description The snippet cut at the words searched for, when some of them are in the text (or in the attachments' text). Its text is the snippet. */
+            snippet_parts?: components["schemas"]["SnippetPart"][] | null;
             subject: string;
+            /** @description The subject cut at the words searched for, when some of them are in it. */
+            subject_parts?: components["schemas"]["SnippetPart"][] | null;
             /**
              * Format: int64
              * @description The conversation the message is in. Search for thread:<id> to list all of it.
@@ -1088,6 +1092,11 @@ export interface components {
              */
             readonly $schema?: string;
             items: string[];
+        };
+        SnippetPart: {
+            /** @description One of the words searched for. */
+            match?: boolean;
+            text: string;
         };
         SuggestOutputBody: {
             /**
