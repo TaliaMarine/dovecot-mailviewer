@@ -2,6 +2,7 @@ package syncer
 
 import (
 	"context"
+	"os"
 	"sort"
 	"testing"
 	"time"
@@ -11,11 +12,11 @@ import (
 
 // TestScale measures the bars of docs/spec/20 P2 on a 100,000-message mailbox: the initial sync rate, a keyword query
 // with two facets (p95 under 300 ms), the timeline's answer (under 200 ms), and the same searches with rules and lenses
-// in force. It needs the scale mailbox: `task seed:load`, then `task test:scale`. It is slow on purpose and is skipped
-// in -short runs.
+// in force. It needs the scale mailbox: `task seed:load`, then `task test:scale`. It is slow on purpose, and it only runs
+// when FRK_SCALE is set, because its bars are timings and other tests on the machine would disturb them.
 func TestScale(t *testing.T) {
-	if testing.Short() {
-		t.Skip("the scale mailbox takes minutes")
+	if testing.Short() || os.Getenv("FRK_SCALE") == "" {
+		t.Skip("a timing test of the 100,000-message mailbox: run it alone with `task test:scale`, so that nothing else competes for the machine")
 	}
 	sy, f, pool := realFixture(t, "load")
 	ctx := context.Background()
@@ -46,7 +47,9 @@ func TestScale(t *testing.T) {
 	if added != onServer {
 		t.Errorf("indexed %d of the %d messages on the server", added, onServer)
 	}
-	if _, err := f.pool.Exec(ctx, "analyze"); err != nil {
+	// A database that was just filled has no statistics and no visibility map. Autovacuum does both within minutes of a load
+	// this size, so VACUUM ANALYZE stands in for it: the numbers are then the ones people get.
+	if _, err := f.pool.Exec(ctx, "vacuum analyze"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -78,18 +81,46 @@ func TestScale(t *testing.T) {
 	p95("from: and a date", "from:alice after:2024-01-01", 20)
 	p95("body: (unindexed)", "body:invoice", 5)
 
-	// The timeline and the facets are what the scrubber and the rail wait for.
-	s := time.Now()
-	buckets, err := svc.Histogram(ctx, f.uid, "")
-	if err != nil {
-		t.Fatal(err)
+	// The timeline and the facets are what the scrubber and the rail wait for. The first answer is cold, so it is reported on
+	// its own; the bar is judged on the p95 of ten.
+	var months int
+	var cold time.Duration
+	var runs []time.Duration
+	for i := 0; i < 10; i++ {
+		s := time.Now()
+		buckets, err := svc.Histogram(ctx, f.uid, "")
+		d := time.Since(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		months = len(buckets)
+		if i == 0 {
+			cold = d
+		}
+		runs = append(runs, d)
 	}
-	histo := time.Since(s)
-	t.Logf("TIMELINE %d months, everything: %s (the bar is 200 ms for a jump)", len(buckets), histo.Round(time.Millisecond))
+	sort.Slice(runs, func(i, j int) bool { return runs[i] < runs[j] })
+	histo := runs[(len(runs)*95)/100]
+	t.Logf("TIMELINE %d months, everything: cold %s, median %s, p95 %s (the bar is 200 ms for a jump)", months,
+		cold.Round(time.Millisecond), runs[len(runs)/2].Round(time.Millisecond), histo.Round(time.Millisecond))
 	if histo > 200*time.Millisecond {
-		t.Errorf("the timeline takes %s: the bar is 200 ms", histo)
+		t.Errorf("the timeline takes p95 %s: the bar is 200 ms", histo)
 	}
-	s = time.Now()
+	// What the database does for it, so that a slow answer can be traced.
+	rows, err := f.pool.Query(ctx, `explain (analyze, buffers, timing off)
+select to_char(date_trunc('month', c.received_at at time zone 'UTC'), 'YYYY-MM'), count(*) from contents c
+where not ((exists (select 1 from suppressions sg where sg.content_id = c.id and sg.kind = 'ignored')) and not exists (select 1 from suppressions sx where sx.content_id = c.id and sx.kind = 'rehabilitated'))
+and exists (select 1 from message_locations lv join mailboxes mv on mv.id = lv.mailbox_id where lv.content_id = c.id and lv.expunged_at is null and not mv.excluded)
+group by 1 order by 1`)
+	if err == nil {
+		for rows.Next() {
+			var line string
+			_ = rows.Scan(&line)
+			t.Logf("PLAN %s", line)
+		}
+		rows.Close()
+	}
+	s := time.Now()
 	if _, err := svc.Facets(ctx, f.uid, keywordTwoFacets); err != nil {
 		t.Fatal(err)
 	}

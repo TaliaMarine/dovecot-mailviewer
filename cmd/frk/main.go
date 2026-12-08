@@ -20,6 +20,7 @@ import (
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/api"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/auth"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/config"
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/extract"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/httpx"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/imap"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/imgproxy"
@@ -58,6 +59,17 @@ func main() {
 		fmt.Fprintln(os.Stderr, "frk:", err)
 		os.Exit(1)
 	}
+}
+
+// watchDial adapts the mailbox service to the watcher.
+type watchDial struct{ svc *mailbox.Service }
+
+func (d watchDial) Watch(ctx context.Context, userID int64, onChange func()) (syncer.Idler, error) {
+	sess, err := d.svc.Watch(ctx, userID, onChange)
+	if err != nil {
+		return nil, err
+	}
+	return sess, nil
 }
 
 func run(args []string) error {
@@ -233,7 +245,7 @@ func serve() error {
 	jo := jobs.Options{Log: log, Roles: cfg.HasRole}
 	var sy *syncer.Syncer
 	if mailSvc != nil {
-		sy = syncer.New(users, syncer.FromSessions(mailSvc.Background), syncer.Config{Log: log})
+		sy = syncer.New(users, syncer.FromSessions(mailSvc.Background), syncer.Config{Log: log, Extractor: extract.New(cfg.PdfToText), OCR: ocrFor(cfg)})
 		sy.Install(&jo, db.New(pool), log)
 	}
 	jobClient, err = jobs.NewClient(pool, jo)
@@ -249,6 +261,19 @@ func serve() error {
 			defer cancel()
 			_ = jobClient.Stop(c)
 		}()
+		// The watch: new mail in INBOX reaches the index within seconds (04 §3). Workers only: it queues the passes.
+		if sy != nil && mailSvc != nil {
+			w := &syncer.Watcher{
+				Folder: cfg.WatchFolder, // empty: the watch is off, and Run returns at once
+				Dial:   watchDial{mailSvc},
+				Users:  func(ctx context.Context) ([]int64, error) { return db.New(pool).ListSyncableUsers(ctx) },
+				Queue: func(ctx context.Context, userID int64, mailbox string) error {
+					return syncer.EnqueueMailbox(ctx, jobClient, userID, mailbox)
+				},
+				Log: log,
+			}
+			go w.Run(ctx)
+		}
 	}
 	if sy != nil && authSvc != nil {
 		syncControl = syncer.Control{Syncer: sy, Client: jobClient}
@@ -323,4 +348,12 @@ func printOpenAPI() error {
 	}
 	_, err = os.Stdout.Write(b)
 	return err
+}
+
+// ocrFor makes the OCR reader the settings ask for: none when it is off or tesseract is not installed.
+func ocrFor(cfg config.Config) *extract.OCR {
+	if cfg.OCR == "off" {
+		return nil
+	}
+	return extract.NewOCR(cfg.Tesseract, cfg.PdfToPPM)
 }

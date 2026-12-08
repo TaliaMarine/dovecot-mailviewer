@@ -629,3 +629,22 @@ func (s *Service) Attachment(ctx context.Context, userID int64, id string, index
 func DecodeID(id string) (mailbox string, validity, uid uint32, err error) {
 	return decodeID(id)
 }
+
+// Watch opens a connection of its own for the user, to wait for changes in INBOX (04 §3). It is not pooled: an IDLE
+// holds its connection for as long as it waits. Credentials come the same way as everywhere, so a user whose password
+// is known to be failing is not contacted, and a refused login marks the password as failing.
+func (s *Service) Watch(ctx context.Context, userID int64, onChange func()) (*imap.Session, error) {
+	cr, err := s.creds(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	sess, err := imap.DialWatching(ctx, s.cfg.IMAP, cr.Login, cr.Password, onChange)
+	if err != nil {
+		var ae *imap.AuthError
+		if errors.As(err, &ae) {
+			_ = s.q.MarkImapPasswordFailing(context.WithoutCancel(ctx), db.MarkImapPasswordFailingParams{UserID: userID, Now: s.cfg.Now()})
+		}
+		return nil, err
+	}
+	return sess, nil
+}

@@ -123,6 +123,11 @@ func (w *mailboxWorker) Work(ctx context.Context, job *river.Job[MailboxArgs]) e
 	res, err := w.sy.SyncMailbox(ctx, job.Args.UserID, job.Args.Mailbox)
 	switch {
 	case err == nil:
+		if res.Read > 0 {
+			if err := w.sy.EnqueueOCR(ctx, river.ClientFromContext[pgx.Tx](ctx), job.Args.UserID); err != nil {
+				return err
+			}
+		}
 		if res != (Result{}) {
 			w.log.InfoContext(ctx, "mailbox synced", "user", job.Args.UserID, "mailbox", job.Args.Mailbox,
 				"added", res.Added, "expunged", res.Expunged, "flags", res.FlagsChanged, "reset", res.Reset)
@@ -140,7 +145,8 @@ func (w *mailboxWorker) Work(ctx context.Context, job *river.Job[MailboxArgs]) e
 
 type pollWorker struct {
 	river.WorkerDefaults[PollArgs]
-	q *db.Queries
+	q  *db.Queries
+	sy *Syncer
 }
 
 func (w *pollWorker) Work(ctx context.Context, _ *river.Job[PollArgs]) error {
@@ -153,6 +159,10 @@ func (w *pollWorker) Work(ctx context.Context, _ *river.Job[PollArgs]) error {
 		if _, err := c.Insert(ctx, UserArgs{UserID: id}, nil); err != nil {
 			return err
 		}
+		// Anything still waiting for OCR (a tool installed since, or a run that was stopped) is picked up here.
+		if err := w.sy.EnqueueOCR(ctx, c, id); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -163,10 +173,11 @@ func (s *Syncer) Install(o *jobs.Options, control *db.Queries, log *slog.Logger)
 	o.Workers = func(w *river.Workers) {
 		river.AddWorker(w, &userWorker{sy: s})
 		river.AddWorker(w, &mailboxWorker{sy: s, log: log})
-		river.AddWorker(w, &pollWorker{q: control})
+		river.AddWorker(w, &pollWorker{q: control, sy: s})
+		river.AddWorker(w, &ocrWorker{sy: s, log: log})
 	}
 	// A few passes at once, no more: Dovecot must never be overloaded (04 §1).
-	o.Queues = map[string]river.QueueConfig{Queue: {MaxWorkers: 4}}
+	o.Queues = map[string]river.QueueConfig{Queue: {MaxWorkers: 4}, OCRQueue: {MaxWorkers: 1}}
 	o.Periodic = []*river.PeriodicJob{river.NewPeriodicJob(
 		river.PeriodicInterval(PollEvery),
 		func() (river.JobArgs, *river.InsertOpts) { return PollArgs{}, nil },

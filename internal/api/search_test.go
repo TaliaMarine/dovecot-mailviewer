@@ -20,14 +20,15 @@ import (
 )
 
 type fakeSearch struct {
-	facets    search.Facets
-	buckets   []search.Bucket
-	hits      []search.Hit
-	err       error
-	gotUser   int64
-	gotQuery  string
-	gotLimit  int
-	callCount int
+	suggestions []search.Suggestion
+	facets      search.Facets
+	buckets     []search.Bucket
+	hits        []search.Hit
+	err         error
+	gotUser     int64
+	gotQuery    string
+	gotLimit    int
+	callCount   int
 }
 
 func (f *fakeSearch) Search(_ context.Context, u int64, q string, limit int) ([]search.Hit, error) {
@@ -38,6 +39,11 @@ func (f *fakeSearch) Search(_ context.Context, u int64, q string, limit int) ([]
 
 func (f *fakeSearch) Facets(_ context.Context, _ int64, _ string) (search.Facets, error) {
 	return f.facets, f.err
+}
+
+func (f *fakeSearch) Suggest(_ context.Context, _ int64, field, prefix string, _ int) ([]search.Suggestion, error) {
+	f.gotQuery = field + ":" + prefix
+	return f.suggestions, f.err
 }
 
 func (f *fakeSearch) Histogram(_ context.Context, _ int64, _ string) ([]search.Bucket, error) {
@@ -160,5 +166,28 @@ func TestHistogramIsTheMonthsOldestFirst(t *testing.T) {
 	}
 	if w := searchServe(t, &fakeSearch{buckets: []search.Bucket{}}, true, "/search/histogram"); !strings.Contains(w.Body.String(), `"buckets":[]`) {
 		t.Errorf("no months must be an empty list: %s", w.Body)
+	}
+}
+
+func TestSuggestionsComeWithTheirLabelsAndCounts(t *testing.T) {
+	f := &fakeSearch{suggestions: []search.Suggestion{{Value: "alice@acme.test", Label: "Alice Smith <alice@acme.test>", Count: 12}}}
+	w := searchServe(t, f, true, "/search/suggest?field=from&prefix=ali")
+	if w.Code != 200 || f.gotQuery != "from:ali" {
+		t.Fatalf("%d (asked %q): %s", w.Code, f.gotQuery, w.Body)
+	}
+	for _, want := range []string{`"value":"alice@acme.test"`, `"label":"Alice Smith <alice@acme.test>"`, `"count":12`} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("missing %s in %s", want, w.Body)
+		}
+	}
+	f.suggestions = nil
+	if w := searchServe(t, f, true, "/search/suggest?field=from&prefix=zzz"); !strings.Contains(w.Body.String(), `"suggestions":[]`) {
+		t.Errorf("no suggestions must be an empty list: %s", w.Body)
+	}
+	if w := searchServe(t, f, true, "/search/suggest?field=subject&prefix=x"); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("a field with nothing to suggest: %d", w.Code)
+	}
+	if w := searchServe(t, f, false, "/search/suggest?field=from&prefix=a"); w.Code != http.StatusUnauthorized {
+		t.Errorf("signed out: %d", w.Code)
 	}
 }

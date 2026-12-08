@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chooseMonth, fieldTerm, hasTerm, monthOf, quoteValue, removeFields, splitTerms, toggleField } from './terms'
+import { chooseMonth, completeTerm, fieldTerm, hasTerm, monthOf, quoteValue, removeFields, splitTerms, termBeingTyped, toggleField } from './terms'
 
 describe('splitTerms', () => {
   it('splits on spaces and keeps phrases and groups whole', () => {
@@ -88,5 +88,41 @@ describe('hasTerm', () => {
     expect(hasTerm('-in:INBOX budget', 'in', 'INBOX')).toBe(false)
     expect(hasTerm('has:attachment', 'has', 'attachment')).toBe(true)
     expect(hasTerm('budget', 'in', 'INBOX')).toBe(false)
+  })
+})
+
+describe('termBeingTyped', () => {
+  it('reads a field and its value, with or without a minus', () => {
+    expect(termBeingTyped('budget from:ali')).toEqual({ start: 7, negated: false, field: 'from', value: 'ali' })
+    expect(termBeingTyped('budget -in:Arch')).toEqual({ start: 8, negated: true, field: 'in', value: 'Arch' })
+    expect(termBeingTyped('FROM:')).toEqual({ start: 0, negated: false, field: 'from', value: '' })
+  })
+
+  it('reads a plain word as a possible field name', () => {
+    expect(termBeingTyped('budget fr')).toEqual({ start: 7, negated: false, field: null, value: 'fr' })
+  })
+
+  it('starts a term after a bracket', () => {
+    expect(termBeingTyped('(a OR from:b')).toEqual({ start: 6, negated: false, field: 'from', value: 'b' })
+  })
+
+  it('finds nothing to complete after a space or inside a quote', () => {
+    expect(termBeingTyped('budget ')).toBeNull()
+    expect(termBeingTyped('')).toBeNull()
+    expect(termBeingTyped('subject:"budget rev')).toBeNull()
+    expect(termBeingTyped('"quoted" fro')).toEqual({ start: 9, negated: false, field: null, value: 'fro' })
+  })
+})
+
+describe('completeTerm', () => {
+  it('replaces the term being typed, and leaves a space after a value', () => {
+    const text = 'budget -from:al'
+    const term = termBeingTyped(text)!
+    expect(completeTerm(text, term, 'from:alice@acme.test', true)).toBe('budget -from:alice@acme.test ')
+  })
+
+  it('leaves no space after a field name, so its value can follow', () => {
+    const text = 'budget fr'
+    expect(completeTerm(text, termBeingTyped(text)!, 'from:', false)).toBe('budget from:')
   })
 })

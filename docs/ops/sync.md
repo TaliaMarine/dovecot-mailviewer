@@ -59,6 +59,7 @@ subject and size), not by folder and UID. A message that is moved or copied betw
 - `is:flagged`, `is:answered` (the server's flags), `is:read` and `is:unread` (the app's own read state), `has:attachment`;
 - `after:2025-03-01`, `before:2025-06-30`, `date:2025`, `date:2025-03`, `newer:30d`, `older:2y`;
 - `size:>5MB`, `size:<800KB`, `size:>=2048` (units are powers of 1024).
+- `has:pdf`, `has:image`, `has:docx`, `has:xlsx`, and `filename:*.pdf` (`*` and `?` are wildcards): from the attachment records.
 - `lens:"Name"`: another lens, written into the query (see Lenses). A lens that refers back to itself is refused.
 
 Results are the best match first, then the newest, each with the folder and UID to open the message from. Only messages
@@ -73,6 +74,16 @@ timeline counts matching messages per month, without the query's date terms (TL-
 
 Measured on alice's 10,000 messages, after `ANALYZE`: 2 to 25 ms per query. Not measured yet: the 100,000 messages that
 the plan's bar is set for, where the substring matches on subject, body and people will grow with the table.
+
+## The watch
+
+Each connected user has one connection of its own that waits on one folder, INBOX by default (IDLE, decisions WATCH-1 to WATCH-4). `FRK_WATCH_FOLDER` changes the folder, and `none` turns the watch off, which suits an archive that receives no new mail. When the
+server reports a change (new mail, an expunge, a flag change), the watch waits half a second for the burst to settle,
+then queues one pass over INBOX on the sync queue. A reconnect is followed by one pass, so changes made while the
+connection was down are caught up. The watch runs on worker instances, and is started and stopped as users connect and
+disconnect. A user whose password is failing is not contacted: the watch checks their state every five minutes.
+
+On the dev stack, a message appended while the watch waits is in the index in about 650 ms (`TestWatchSeesNewMailWithinSeconds`).
 
 ## Watching it
 
@@ -101,15 +112,30 @@ body finds its message.
 
 ## Not built yet
 
-- The watcher (IDLE/NOTIFY, so new mail appears within seconds instead of at the next poll).
 - The text pass's bandwidth limit (bounded bytes per second) and its own priority: it runs inside the folder's pass
   now, and it downloads whole messages rather than only the text parts.
-- Attachment text (PDF, DOCX, XLSX, OCR), language detection, and quotation and signature removal beyond the simple
-  rule for quoted lines.
-- Threading (JWZ across folders), and deduplication of identical messages by hash.
+- Language detection, and quotation and signature removal beyond the simple rule for
+  quoted lines.
+- Deduplication of identical messages by hash.
 - Folder exclusion settings in the app: the `excluded` flag exists and is honoured, but nothing sets it yet.
 - The query language, facets, the lens, and the search quality gate (docs/spec/05 §8), which needs the user's own
   questions.
 
 Moves are not recognised as moves, but need no special handling: they are a new copy and a gone copy of the same
 message.
+
+## Attachments
+
+The text pass also reads each message's attachments (decisions ATT-1 to ATT-5). DOCX, XLSX and text files are read in
+Go; PDFs are read by `pdftotext`, which is looked for on the PATH, or at `FRK_PDFTOTEXT`. Without it PDFs are indexed by
+name only, and each says so in its note. A worker's environment must have poppler installed for PDF text; the container
+image of P10 will. The names and the text of the attachments are searched with the message, and an unreadable attachment
+only loses its own text.
+
+### OCR
+
+Pictures and PDFs that are scans are read by a job on its own queue (`ocr`, one worker), with `tesseract`; PDF pages are
+turned into pictures by `pdftoppm` (poppler). Both are looked for on the PATH, or at `FRK_TESSERACT` and `FRK_PDFTOPPM`.
+`FRK_OCR=off` turns it off; with no `tesseract` it is off by itself, and the attachments say "waiting for OCR". Only
+English is read, and only the first 5 pages of a PDF. The job fetches each message again from the server, since
+attachments are not kept (decisions OCR-1 to OCR-4).

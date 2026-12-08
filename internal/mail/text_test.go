@@ -118,3 +118,35 @@ func TestSnippetIsAtMostSnippetRunes(t *testing.T) {
 		t.Fatalf("%d runes, want %d", n, SnippetRunes)
 	}
 }
+
+func TestAttachmentsComeWithTheirContentWhenWanted(t *testing.T) {
+	raw := []byte("From: a@example.test\r\nSubject: s\r\nContent-Type: multipart/mixed; boundary=XX\r\n\r\n" +
+		"--XX\r\nContent-Type: text/plain\r\n\r\nthe body\r\n" +
+		"--XX\r\nContent-Type: text/plain; name=notes.txt\r\nContent-Disposition: attachment; filename=notes.txt\r\n\r\nattached words\r\n" +
+		"--XX\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=blob.bin\r\nContent-Transfer-Encoding: base64\r\n\r\nAAECAwQF\r\n" +
+		"--XX--\r\n")
+	got, err := Attachments(raw, 1<<20, func(name, ct string) bool { return strings.HasSuffix(name, ".txt") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Filename != "notes.txt" || !strings.Contains(string(got[0].Data), "attached words") {
+		t.Fatalf("%+v", got)
+	}
+	if got[1].Filename != "blob.bin" || got[1].Data != nil || got[1].Size != 6 {
+		t.Fatalf("an attachment that is not wanted is measured and dropped: %+v", got[1])
+	}
+	// Its numbering is the one Parse uses.
+	m, _ := Parse(raw)
+	if len(m.Attachments) != 2 || m.Attachments[0].Index != got[0].Index || m.Attachments[1].Index != got[1].Index {
+		t.Fatalf("Parse and Attachments disagree: %+v vs %+v", m.Attachments, got)
+	}
+}
+
+func TestAnAttachmentOverTheLimitIsMeasuredNotKept(t *testing.T) {
+	raw := []byte("From: a@example.test\r\nSubject: s\r\nContent-Type: multipart/mixed; boundary=XX\r\n\r\n" +
+		"--XX\r\nContent-Type: text/plain; name=big.txt\r\nContent-Disposition: attachment; filename=big.txt\r\n\r\n" + strings.Repeat("x", 5000) + "\r\n--XX--\r\n")
+	got, _ := Attachments(raw, 1000, func(string, string) bool { return true })
+	if len(got) != 1 || !got[0].TooLarge || got[0].Data != nil || got[0].Size < 5000 {
+		t.Fatalf("%+v", got)
+	}
+}

@@ -78,6 +78,29 @@ test.describe('searching the index', () => {
     await expect.poll(() => new URL(page.url()).searchParams.get('q')).toBe('subject:"Hostile HTML"')
   })
 
+  test('dragging across the timeline opens the month the drag ends on', async ({ page }) => {
+    await search(page, 'in:any')
+    const bars = timeline(page).locator('button.bar:not(:disabled)')
+    await expect(bars.first()).toBeVisible()
+    const target = await bars.last().getAttribute('data-month')
+    const from = (await bars.first().boundingBox())!
+    const to = (await bars.last().boundingBox())!
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 10 })
+    await page.mouse.up()
+    await expect.poll(() => new URL(page.url()).searchParams.get('q')).toBe(`in:any date:${target}`)
+  })
+
+  test('the text of a PDF attachment finds its message, and has:pdf lists the messages that carry one', async ({ page }) => {
+    // The seed attaches a PDF that says "Jaarrapport 2025" to one message of the inbox. The text pass reads it once the
+    // index has caught up, which the wait for the index covers.
+    await search(page, 'Jaarrapport')
+    await expect(page.getByRole('option', { name: /Rapport met bijlage/ }).first()).toBeVisible()
+    await search(page, 'has:pdf')
+    await expect(page.locator('.count')).toContainText(/[1-9]\d* results?/)
+  })
+
   test('a query the server cannot answer says why, where it went wrong', async ({ page }) => {
     await search(page, 'budget tag:work')
     const alert = page.getByRole('alert')

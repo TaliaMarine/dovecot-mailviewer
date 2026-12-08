@@ -70,6 +70,10 @@ type Session struct {
 
 // Dial connects over TLS and logs in with the password (AUTHENTICATE PLAIN is what LOGIN amounts to over TLS).
 func Dial(ctx context.Context, cfg Config, login, password string) (*Session, error) {
+	return dial(ctx, cfg, login, password, &imapclient.Options{})
+}
+
+func dial(ctx context.Context, cfg Config, login, password string, opts *imapclient.Options) (*Session, error) {
 	tc, err := cfg.tls()
 	if err != nil {
 		return nil, err
@@ -82,7 +86,8 @@ func Dial(ctx context.Context, cfg Config, login, password string) (*Session, er
 	// The greeting and the login get a deadline. It is cleared afterwards: the client reads continuously in the
 	// background, and a lingering read deadline would kill an idle connection.
 	_ = nc.SetDeadline(time.Now().Add(15 * time.Second))
-	c := imapclient.New(nc, &imapclient.Options{})
+	opts.TLSConfig = tc
+	c := imapclient.New(nc, opts)
 	s := &Session{c: c, nc: nc, cfg: cfg}
 	if err := c.Login(login, password).Wait(); err != nil {
 		_ = nc.Close()

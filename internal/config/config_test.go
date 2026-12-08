@@ -21,6 +21,35 @@ func TestDefaults(t *testing.T) {
 	}
 }
 
+func TestTheWatchedFolderIsConfigurableAndCanBeOff(t *testing.T) {
+	c, err := load(nil)
+	if err != nil || c.WatchFolder != "INBOX" {
+		t.Fatalf("default: %q %v", c.WatchFolder, err)
+	}
+	c, err = load([]string{"FRK_WATCH_FOLDER=Archive"})
+	if err != nil || c.WatchFolder != "Archive" {
+		t.Fatalf("a folder: %q %v", c.WatchFolder, err)
+	}
+	c, err = load([]string{"FRK_WATCH_FOLDER=none"})
+	if err != nil || c.WatchFolder != "" {
+		t.Fatalf("none turns the watch off: %q %v", c.WatchFolder, err)
+	}
+}
+
+func TestOCRIsAutoOrOff(t *testing.T) {
+	c, err := load(nil)
+	if err != nil || c.OCR != "auto" {
+		t.Fatalf("default: %q %v", c.OCR, err)
+	}
+	c, err = load([]string{"FRK_OCR=OFF", "FRK_TESSERACT=/opt/t"})
+	if err != nil || c.OCR != "off" || c.Tesseract != "/opt/t" {
+		t.Fatalf("off: %+v %v", c, err)
+	}
+	if _, err = load([]string{"FRK_OCR=maybe"}); err == nil {
+		t.Fatal("an unknown value must be refused")
+	}
+}
+
 func TestEnvOverridesAndRoles(t *testing.T) {
 	c, err := load([]string{"FRK_HTTP_ADDR=:9000", "FRK_ROLES=api, worker", "FRK_LOG_LEVEL=debug", "UNRELATED=x"})
 	if err != nil {

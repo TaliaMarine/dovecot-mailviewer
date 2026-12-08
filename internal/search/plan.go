@@ -28,8 +28,8 @@ type Plan struct {
 // position, rather than matching nothing and looking like a search that found nothing.
 var notYet = map[string]string{
 	"bcc": "bcc:", "tag": "tag:", "cat": "cat:", "taxonomy": "taxonomy:", "bundle": "bundle:", "entity": "entity:",
-	"amount": "amount:", "currency": "currency:", "lang": "lang:", "thread": "thread:", "case": "case:",
-	"near": "near:", "like": "like:", "dkim": "dkim:", "attachment": "attachment:", "filename": "filename:",
+	"amount": "amount:", "currency": "currency:", "lang": "lang:", "case": "case:",
+	"near": "near:", "like": "like:", "dkim": "dkim:", "attachment": "attachment:",
 }
 
 // specialUse are the folder kinds that in: accepts by name (05 §1).
@@ -148,7 +148,7 @@ func compile(q query.Query, now time.Time, limit int, sc scope) (Plan, error) {
 	}
 	sql := fmt.Sprintf(`select c.id, c.subject, c.from_name, c.from_addr, c.sent_at, c.received_at, c.snippet, c.has_attachments,
   loc.mailbox, loc.uid, loc.uidvalidity, loc.flags, %s as rank,
-  exists (select 1 from read_state rs where rs.content_id = c.id) as is_read
+  exists (select 1 from read_state rs where rs.content_id = c.id) as is_read, c.thread_id
 from contents c
 join lateral (
   select m.name as mailbox, l.uid, l.uidvalidity, l.flags
@@ -392,13 +392,18 @@ func (c *compiler) field(n *query.Field) (string, error) {
 		return c.in(n)
 	case "lens":
 		return c.lens(n)
+	case "thread":
+		id, err := strconv.ParseInt(n.Value, 10, 64)
+		if err != nil || id <= 0 {
+			return "", &query.Error{At: n.At, Msg: "thread: write the id of a conversation, as a number"}
+		}
+		return fmt.Sprintf("c.thread_id = %s", c.arg(id)), nil
 	case "is":
 		return c.is(n)
 	case "has":
-		if strings.ToLower(n.Value) != "attachment" {
-			return "", &query.Error{At: n.At, Msg: "has: only knows attachment yet"}
-		}
-		return "c.has_attachments", nil
+		return c.has(n)
+	case "filename":
+		return fmt.Sprintf("exists (select 1 from attachments at where at.content_id = c.id and at.filename ilike %s)", c.arg(globToLike(n.Value))), nil
 	case "after", "before":
 		return c.date(n)
 	case "older", "newer":
@@ -588,4 +593,36 @@ func keepLetters(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// attachmentKinds are the types has: knows, each as a condition on one attachment (at). They are fixed text: nothing
+// the person types is ever part of them.
+var attachmentKinds = map[string]string{
+	"pdf":   "(at.mime = 'application/pdf' or lower(at.filename) like '%.pdf')",
+	"image": "(at.mime like 'image/%' or lower(at.filename) similar to '%.(png|jpe?g|gif|webp|bmp|tiff?|heic)')",
+	"docx":  "(at.mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' or lower(at.filename) like '%.docx')",
+	"xlsx":  "(at.mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' or lower(at.filename) like '%.xlsx')",
+}
+
+// has: whether the message has an attachment, or an attachment of a kind.
+func (c *compiler) has(n *query.Field) (string, error) {
+	v := strings.ToLower(n.Value)
+	if v == "attachment" {
+		return "c.has_attachments", nil
+	}
+	if cond, ok := attachmentKinds[v]; ok {
+		return "exists (select 1 from attachments at where at.content_id = c.id and " + cond + ")", nil
+	}
+	return "", &query.Error{At: n.At, Msg: "has: knows attachment, pdf, image, docx and xlsx"}
+}
+
+// globToLike turns a file name pattern into an ILIKE pattern: * is any run of characters and ? is one. A name with
+// neither is a substring, as the other text fields are. Everything else, % and _ included, is literal.
+func globToLike(glob string) string {
+	if !strings.ContainsAny(glob, "*?") {
+		return "%" + escapeLike(glob) + "%"
+	}
+	p := escapeLike(glob)
+	p = strings.ReplaceAll(p, "*", "%")
+	return strings.ReplaceAll(p, "?", "_")
 }

@@ -34,6 +34,7 @@ export function hitRow(h: SearchHit): LiveRow {
     flagged: h.flagged,
     answered: h.answered,
     ...(hiddenBy ? { hiddenBy } : {}),
+    ...(h.thread_id ? { threadId: h.thread_id } : {}),
   }
 }
 

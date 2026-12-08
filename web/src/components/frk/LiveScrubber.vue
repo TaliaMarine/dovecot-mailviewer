@@ -5,6 +5,7 @@
 // mail are drawn as nothing and skipped by the arrow keys. The table under the chart gives the same counts.
 import { computed, ref } from 'vue'
 import type { HistogramBucket } from '@/composables/useSearch'
+import { DRAG_THRESHOLD, nearestWithMail } from '@/search/scrub'
 
 const props = defineProps<{ buckets: readonly HistogramBucket[]; chosen: string | null }>()
 const emit = defineEmits<{ choose: [month: string] }>()
@@ -58,6 +59,50 @@ const yearLabels = computed(() => {
 const indexOf = (month: string) => slots.value.findIndex((s) => s.month === month)
 
 const groupEl = ref<HTMLElement>()
+const barsEl = ref<HTMLElement>()
+
+// Dragging across the bars follows the pointer and, on release, opens the month under it. A press that moves less than a
+// few pixels is a click and is left to the bar's own button.
+const scrub = ref(-1) // the bar being dragged over
+let press: { x: number; id: number; moved: boolean } | null = null
+let justDragged = false
+const hasMail = computed(() => slots.value.map((s) => s.count > 0))
+const spans = () =>
+  Array.from(barsEl.value?.querySelectorAll<HTMLElement>('button.bar') ?? []).map((b) => {
+    const r = b.getBoundingClientRect()
+    return { left: r.left, right: r.right }
+  })
+
+function down(e: PointerEvent) {
+  if (e.button !== 0 || slots.value.length === 0) return
+  press = { x: e.clientX, id: e.pointerId, moved: false }
+}
+function move(e: PointerEvent) {
+  if (!press) return
+  if (!press.moved) {
+    if (Math.abs(e.clientX - press.x) < DRAG_THRESHOLD) return
+    press.moved = true
+    barsEl.value?.setPointerCapture(press.id)
+  }
+  scrub.value = nearestWithMail(spans(), hasMail.value, e.clientX)
+}
+function up() {
+  const p = press
+  press = null
+  if (!p?.moved) return
+  justDragged = true
+  window.setTimeout(() => (justDragged = false), 0)
+  const i = scrub.value
+  scrub.value = -1
+  if (i >= 0) emit('choose', slots.value[i]!.month)
+}
+function cancel() {
+  press = null
+  scrub.value = -1
+}
+function click(month: string) {
+  if (!justDragged) emit('choose', month)
+}
 const bars = () => Array.from(groupEl.value?.querySelectorAll<HTMLButtonElement>('button.bar:not(:disabled)') ?? [])
 
 // Arrow keys move between the months that have mail, Home and End go to the first and last.
@@ -88,17 +133,18 @@ function onKey(e: KeyboardEvent) {
 
     <template v-else>
       <div ref="groupEl" class="chart" role="group" aria-label="Messages by month. Arrow keys move between months; Enter chooses one." @keydown="onKey">
-        <div class="bars">
+        <div ref="barsEl" class="bars" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="cancel">
           <button
-            v-for="s in slots"
+            v-for="(s, i) in slots"
             :key="s.month"
             type="button"
             class="bar"
+            :class="{ scrub: i === scrub }"
             :data-month="s.month"
             :disabled="s.count === 0"
             :aria-pressed="chosen === s.month"
             :aria-label="s.label"
-            @click="emit('choose', s.month)"
+            @click="click(s.month)"
           >
             <span class="fill" :style="{ height: `${height(s.count)}px` }" aria-hidden="true" />
             <span class="tip" aria-hidden="true">{{ s.label }}</span>
@@ -161,6 +207,8 @@ h2 {
   margin-top: 8px;
 }
 .bars {
+  touch-action: none; /* a horizontal drag scrubs; it must not scroll the page */
+  user-select: none;
   display: flex;
   align-items: flex-end;
   gap: 2px; /* the surface gap between neighbouring bars (marks-and-anatomy) */
@@ -195,6 +243,7 @@ h2 {
 .bar[aria-pressed='true'] .fill {
   background: var(--frk-ink);
 }
+.bar.scrub .fill,
 .bar:hover:not(:disabled) .fill {
   filter: brightness(1.12);
 }
@@ -214,6 +263,7 @@ h2 {
   z-index: 2;
 }
 .bar:hover .tip,
+.bar.scrub .tip,
 .bar:focus-visible .tip {
   opacity: 1;
 }

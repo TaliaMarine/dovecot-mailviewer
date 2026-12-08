@@ -41,6 +41,8 @@ type Hit struct {
 	Seen, Flagged, Answered bool
 	// Read is the app's own read state (G-03a), not the server's \Seen.
 	Read bool
+	// ThreadID is the conversation the message is in: thread:<ThreadID> lists all of it.
+	ThreadID int64
 	// Why the message is hidden, for the Ignored view: by hand, and the names of the rules that match it.
 	IgnoredByHand bool
 	IgnoredBy     []string
@@ -95,11 +97,15 @@ func (s *Service) Search(ctx context.Context, userID int64, text string, limit i
 		var uid, validity int64
 		var fromName, fromAddr, snippet *string
 		var flags []string
+		var thread *int64
 		if err := rows.Scan(&h.ID, &h.Subject, &fromName, &fromAddr, &h.SentAt, &h.ReceivedAt, &snippet, &h.HasAttachments,
-			&h.Mailbox, &uid, &validity, &flags, &h.Rank, &h.Read); err != nil {
+			&h.Mailbox, &uid, &validity, &flags, &h.Rank, &h.Read, &thread); err != nil {
 			return nil, err
 		}
 		h.UID, h.UIDValidity = uint32(uid), uint32(validity)
+		if thread != nil {
+			h.ThreadID = *thread
+		}
 		h.Seen = slices.Contains(flags, `\Seen`)
 		h.Flagged = slices.Contains(flags, `\Flagged`)
 		h.Answered = slices.Contains(flags, `\Answered`)

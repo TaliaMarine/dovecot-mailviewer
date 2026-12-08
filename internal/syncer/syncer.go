@@ -26,6 +26,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/extract"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/imap"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/userdb"
 	udb "github.com/TaliaMarine/dovecot-mailviewer/internal/userdb/db"
@@ -76,6 +77,12 @@ type Config struct {
 	afterBatch func(done int)
 	// afterText is called after each batch of text is stored, with the texts read so far in the pass.
 	afterText func(done int)
+	// Extractor reads the text of attachments. Nil makes one that finds pdftotext on the PATH, if there is one.
+	Extractor *extract.Extractor
+	// ExtractWorkers is how many messages of a batch are read at once. Default 4.
+	ExtractWorkers int
+	// OCR reads pictures and scanned PDFs. Nil turns OCR off: those attachments stay "waiting for OCR".
+	OCR *extract.OCR
 }
 
 // Syncer mirrors mailboxes. It is safe for concurrent use.
@@ -92,6 +99,12 @@ func New(users *userdb.Manager, conn Connector, cfg Config) *Syncer {
 	}
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
+	}
+	if cfg.ExtractWorkers <= 0 {
+		cfg.ExtractWorkers = 4
+	}
+	if cfg.Extractor == nil {
+		cfg.Extractor = extract.New("")
 	}
 	return &Syncer{users: users, conn: conn, cfg: cfg}
 }
@@ -332,6 +345,18 @@ func (s *Syncer) pass(ctx context.Context, pool *pgxpool.Pool, q *udb.Queries, m
 	res.Read = read
 	if err != nil {
 		return res, err
+	}
+
+	// Conversations: only new messages can join or start one, so a pass that added none leaves the threads as they are,
+	// unless some message has no thread yet (an index built before threads existed).
+	var unthreaded bool
+	if err := pool.QueryRow(ctx, "select exists (select 1 from contents where thread_id is null)").Scan(&unthreaded); err != nil {
+		return res, err
+	}
+	if res.Added > 0 || unthreaded {
+		if _, err := RebuildThreads(ctx, pool); err != nil {
+			return res, err
+		}
 	}
 
 	modseq := int64(st.HighestModSeq)

@@ -133,7 +133,8 @@ const listMailboxStatus = `-- name: ListMailboxStatus :many
 select m.name, m.special_use, m.sync_state, m.pending, m.messages as on_server, m.last_synced_at, m.excluded, m.gone_at,
   (select count(*) from message_locations l where l.mailbox_id = m.id and l.expunged_at is null) as indexed,
   (select count(distinct l.content_id) from message_locations l join contents c on c.id = l.content_id
-    where l.mailbox_id = m.id and l.expunged_at is null and c.state = 'metadata') as text_pending,
+    where l.mailbox_id = m.id and l.expunged_at is null
+      and (c.state = 'metadata' or (c.state = 'text' and c.has_attachments and not c.attachments_read))) as text_pending,
   (m.last_error is not null)::boolean as failing
 from mailboxes m where m.gone_at is null order by m.name
 `

@@ -10,7 +10,8 @@ import (
 )
 
 const markTextSkipped = `-- name: MarkTextSkipped :exec
-update contents set state = 'text', text_note = $2 where id = any($1::bigint[]) and state = 'metadata'
+update contents set state = 'text', text_note = $2, attachments_read = true
+where id = any($1::bigint[]) and (state = 'metadata' or (state = 'text' and not attachments_read))
 `
 
 type MarkTextSkippedParams struct {
@@ -18,7 +19,8 @@ type MarkTextSkippedParams struct {
 	TextNote *string
 }
 
-// A message the text pass will not download (too large): it counts as read, with no text, and says why.
+// A message the text pass will not download (too large): it counts as read, with no text, and says why. Its attachments
+// are not read either, and are not asked for again.
 func (q *Queries) MarkTextSkipped(ctx context.Context, arg MarkTextSkippedParams) error {
 	_, err := q.db.Exec(ctx, markTextSkipped, arg.Column1, arg.TextNote)
 	return err
@@ -28,7 +30,8 @@ const textCandidates = `-- name: TextCandidates :many
 select uid, content_id, size_bytes from (
   select distinct on (c.id) l.uid, c.id as content_id, c.size_bytes, c.received_at
   from message_locations l join contents c on c.id = l.content_id
-  where l.mailbox_id = $1 and l.uidvalidity = $2 and l.expunged_at is null and c.state = 'metadata'
+  where l.mailbox_id = $1 and l.uidvalidity = $2 and l.expunged_at is null
+    and (c.state = 'metadata' or (c.state = 'text' and c.has_attachments and not c.attachments_read))
   order by c.id, l.uid
 ) t
 order by received_at desc, uid desc

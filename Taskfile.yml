@@ -148,6 +148,7 @@ tasks:
     deps: ["db:up"]
     env:
       FRK_TEST_DATABASE_URL: "{{.TEST_DB_URL}}"
+      FRK_SCALE: "1"
     cmds:
       - go test -count=1 -run TestScale -v -timeout 30m ./internal/syncer/
 

@@ -913,6 +913,10 @@ components:
           type: string
         subject:
           type: string
+        thread_id:
+          description: The conversation the message is in. Search for thread:<id> to list all of it.
+          format: int64
+          type: integer
         uid:
           description: The message's UID in that folder.
           format: int32
@@ -975,6 +979,41 @@ components:
           type: array
       required:
         - items
+      type: object
+    SuggestOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/SuggestOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        suggestions:
+          items:
+            $ref: "#/components/schemas/SuggestionItem"
+          type: array
+      required:
+        - suggestions
+      type: object
+    SuggestionItem:
+      additionalProperties: false
+      properties:
+        count:
+          description: How many shown messages it holds.
+          format: int64
+          type: integer
+        label:
+          description: "How to show it: a name and an address, say."
+          type: string
+        value:
+          description: What goes after the colon.
+          type: string
+      required:
+        - value
+        - label
+        - count
       type: object
     SyncMailbox:
       additionalProperties: false
@@ -2180,6 +2219,50 @@ paths:
       security:
         - session: []
       summary: How the matching mail is spread over time
+      tags:
+        - search
+  /search/suggest:
+    get:
+      description: The senders, recipients or folders that start with what was typed, most frequent first, with how many shown messages each holds. Ignored mail is neither suggested nor counted.
+      operationId: search-suggest
+      parameters:
+        - description: The field being typed.
+          explode: false
+          in: query
+          name: field
+          required: true
+          schema:
+            description: The field being typed.
+            enum:
+              - from
+              - to
+              - cc
+              - in
+            type: string
+        - description: What has been typed after the colon.
+          explode: false
+          in: query
+          name: prefix
+          schema:
+            description: What has been typed after the colon.
+            maxLength: 100
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuggestOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Values that complete a term being typed
       tags:
         - search
   /sync:

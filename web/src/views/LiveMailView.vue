@@ -23,6 +23,7 @@ import { useIgnore } from '@/composables/useIgnore'
 import { useLenses, type Lens, type LensTemplate } from '@/composables/useLenses'
 import { useSearch } from '@/composables/useSearch'
 import { api } from '@/api/client'
+import { createSuggester } from '@/search/suggest'
 import { hasTerm, monthOf, quoteValue, toggleField } from '@/search/terms'
 import { describe } from '@/api/problems'
 import { useThemeMode } from '@/theme/useThemeMode'
@@ -41,6 +42,7 @@ const ig = useIgnore()
 const lensState = useLenses()
 // Top-level refs, so the template unwraps them.
 const lensList = lensState.lenses
+const suggestForBox = createSuggester(api, () => lensState.lenses.value.map((l) => l.name))
 const lensTemplates = lensState.templates
 const lensDialog = ref<InstanceType<typeof LiveLensDialog>>()
 let lensTimer = 0
@@ -191,6 +193,13 @@ async function removeLens(l: Lens) {
 
 async function addTemplate(t: LensTemplate) {
   await lensState.create(t.name, t.query)
+}
+
+/** The conversation of the open message, when the search that showed it knew it. */
+const readerThread = computed(() => search.hits.value.find((h) => h.id === mail.selectedId.value)?.threadId)
+function showThread() {
+  const id = readerThread.value
+  if (id) void facet(() => search.run(`thread:${id}`))
 }
 
 function toggleIgnoredView() {
@@ -395,6 +404,7 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
         v-model="searchText"
         :error="searchError"
         :busy="search.loading.value"
+        :suggest="suggestForBox"
         @submit="runSearch"
         @clear="clearSearch"
       />
@@ -557,10 +567,10 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
         <LiveLensDialog ref="lensDialog" :lenses="lensState" />
 
         <section v-if="!smAndDown" class="readerpane" aria-label="Reader">
-          <LiveReader :message="mail.message.value" :loading="mail.loadingMessage.value" :error="mail.messageError.value" :image-error="mail.imageError.value" :show-back="false" :hidden="readerHidden" :hidden-by="readerHiddenBy" :ignore-error="ig.error.value" :read="readerRead" @toggle-read="toggleReadOpen" @ignore="ignoreOpen" @restore="showOpen" @load-images="mail.loadImages()" @trust-sender="(a) => mail.setSenderTrusted(a, true)" @forget-sender="(a) => mail.setSenderTrusted(a, false)" />
+          <LiveReader :message="mail.message.value" :loading="mail.loadingMessage.value" :error="mail.messageError.value" :image-error="mail.imageError.value" :show-back="false" :hidden="readerHidden" :hidden-by="readerHiddenBy" :ignore-error="ig.error.value" :read="readerRead" :thread-id="readerThread" @show-thread="showThread" @toggle-read="toggleReadOpen" @ignore="ignoreOpen" @restore="showOpen" @load-images="mail.loadImages()" @trust-sender="(a) => mail.setSenderTrusted(a, true)" @forget-sender="(a) => mail.setSenderTrusted(a, false)" />
         </section>
         <section v-else-if="readerOpen && mail.selectedId.value" class="readerpane overlay" aria-label="Reader">
-          <LiveReader :message="mail.message.value" :loading="mail.loadingMessage.value" :error="mail.messageError.value" :image-error="mail.imageError.value" :show-back="true" :hidden="readerHidden" :hidden-by="readerHiddenBy" :ignore-error="ig.error.value" :read="readerRead" @toggle-read="toggleReadOpen" @back="readerOpen = false" @ignore="ignoreOpen" @restore="showOpen" @load-images="mail.loadImages()" @trust-sender="(a) => mail.setSenderTrusted(a, true)" @forget-sender="(a) => mail.setSenderTrusted(a, false)" />
+          <LiveReader :message="mail.message.value" :loading="mail.loadingMessage.value" :error="mail.messageError.value" :image-error="mail.imageError.value" :show-back="true" :hidden="readerHidden" :hidden-by="readerHiddenBy" :ignore-error="ig.error.value" :read="readerRead" :thread-id="readerThread" @show-thread="showThread" @toggle-read="toggleReadOpen" @back="readerOpen = false" @ignore="ignoreOpen" @restore="showOpen" @load-images="mail.loadImages()" @trust-sender="(a) => mail.setSenderTrusted(a, true)" @forget-sender="(a) => mail.setSenderTrusted(a, false)" />
         </section>
       </main>
     </div>

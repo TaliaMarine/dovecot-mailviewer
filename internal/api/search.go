@@ -20,6 +20,25 @@ type SearchService interface {
 	Search(ctx context.Context, userID int64, query string, limit int) ([]search.Hit, error)
 	Facets(ctx context.Context, userID int64, query string) (search.Facets, error)
 	Histogram(ctx context.Context, userID int64, query string) ([]search.Bucket, error)
+	Suggest(ctx context.Context, userID int64, field, prefix string, limit int) ([]search.Suggestion, error)
+}
+
+// SuggestionItem is a value that could complete a term of the query.
+type SuggestionItem struct {
+	Value string `json:"value" doc:"What goes after the colon."`
+	Label string `json:"label" doc:"How to show it: a name and an address, say."`
+	Count int    `json:"count" doc:"How many shown messages it holds."`
+}
+
+type suggestInput struct {
+	Field  string `query:"field" required:"true" enum:"from,to,cc,in" doc:"The field being typed."`
+	Prefix string `query:"prefix" maxLength:"100" doc:"What has been typed after the colon."`
+}
+
+type suggestOutput struct {
+	Body struct {
+		Suggestions []SuggestionItem `json:"suggestions" nullable:"false"`
+	}
 }
 
 // FacetMailbox is a folder and how many of the matching messages it holds.
@@ -88,6 +107,7 @@ type SearchHit struct {
 	UID            uint32       `json:"uid" doc:"The message's UID in that folder."`
 	MessageID      string       `json:"message_id" doc:"The id that GET /messages/{id} takes, to open the message."`
 	Seen           bool         `json:"seen" doc:"The server's \\Seen flag. Reading in this app never changes it."`
+	ThreadID       int64        `json:"thread_id,omitempty" doc:"The conversation the message is in. Search for thread:<id> to list all of it."`
 	Read           bool         `json:"read" doc:"Read in this app: the app's own state, which is what the list shows as read."`
 	Flagged        bool         `json:"flagged"`
 	Answered       bool         `json:"answered"`
@@ -138,7 +158,7 @@ func registerSearch(api huma.API, svc SearchService, log *slog.Logger) {
 				ReceivedAt: h.ReceivedAt, Snippet: h.Snippet, HasAttachments: h.HasAttachments, Mailbox: h.Mailbox,
 				UID: h.UID, Rank: h.Rank,
 				MessageID: mailbox.EncodeID(h.Mailbox, h.UIDValidity, h.UID),
-				Seen:      h.Seen, Read: h.Read, Flagged: h.Flagged, Answered: h.Answered,
+				Seen:      h.Seen, Read: h.Read, ThreadID: h.ThreadID, Flagged: h.Flagged, Answered: h.Answered,
 				IgnoredByHand: h.IgnoredByHand, IgnoredBy: h.IgnoredBy,
 			})
 		}
@@ -192,6 +212,27 @@ func registerSearch(api huma.API, svc SearchService, log *slog.Logger) {
 		out.Body.Buckets = make([]HistogramBucket, 0, len(b))
 		for _, x := range b {
 			out.Body.Buckets = append(out.Body.Buckets, HistogramBucket{Month: x.Month, Count: x.Count})
+		}
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "search-suggest", Method: http.MethodGet, Path: "/search/suggest", Tags: []string{"search"}, Security: session,
+		Summary:     "Values that complete a term being typed",
+		Description: "The senders, recipients or folders that start with what was typed, most frequent first, with how many shown messages each holds. Ignored mail is neither suggested nor counted.",
+	}, func(ctx context.Context, in *suggestInput) (*suggestOutput, error) {
+		s, ok := auth.FromContext(ctx)
+		if !ok {
+			return nil, huma.Error401Unauthorized("Sign in to continue.")
+		}
+		list, err := svc.Suggest(ctx, s.User.ID, in.Field, in.Prefix, 8)
+		if err != nil {
+			return nil, mapError(log, err)
+		}
+		out := &suggestOutput{}
+		out.Body.Suggestions = make([]SuggestionItem, 0, len(list))
+		for _, x := range list {
+			out.Body.Suggestions = append(out.Body.Suggestions, SuggestionItem{Value: x.Value, Label: x.Label, Count: x.Count})
 		}
 		return out, nil
 	})

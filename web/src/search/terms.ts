@@ -100,3 +100,39 @@ export function chooseMonth(query: string, month: string): string {
 export function hasTerm(query: string, field: string, value: string): boolean {
   return splitTerms(query).some((t) => sameTerm(t, field, value))
 }
+
+/** The term at the end of the text, which is the one a person is typing. */
+export interface TypedTerm {
+  /** Where the term starts in the text (after any minus). */
+  start: number
+  negated: boolean
+  /** The field, when the term has a colon: `from` in `from:ali`. */
+  field: string | null
+  /** What has been typed after the colon, or the whole word when there is no colon. */
+  value: string
+}
+
+/**
+ * Reads the term being typed, or null when there is nothing to complete: the text ends in a space, or inside a quote
+ * (a phrase is being written, and nothing finishes that for the person).
+ */
+export function termBeingTyped(text: string): TypedTerm | null {
+  let quotes = 0
+  for (let i = 0; i < text.length; i++) if (text[i] === '"' && text[i - 1] !== '\\') quotes++
+  if (quotes % 2 === 1) return null
+  let i = text.length
+  while (i > 0 && !/[\s(]/.test(text[i - 1]!)) i--
+  const token = text.slice(i)
+  if (!token) return null
+  const negated = token.startsWith('-')
+  const body = negated ? token.slice(1) : token
+  const m = /^([a-zA-Z][a-zA-Z0-9_]*):(.*)$/.exec(body)
+  const start = i + (negated ? 1 : 0)
+  if (m) return { start, negated, field: m[1]!.toLowerCase(), value: m[2]! }
+  return { start, negated, field: null, value: body }
+}
+
+/** Puts a completion in place of the term being typed. A value ends with a space, so the next term can start. */
+export function completeTerm(text: string, term: TypedTerm, completion: string, endsTerm: boolean): string {
+  return text.slice(0, term.start) + completion + (endsTerm ? ' ' : '')
+}

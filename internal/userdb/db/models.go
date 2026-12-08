@@ -17,33 +17,45 @@ type Activity struct {
 	Detail []byte
 }
 
+type Attachment struct {
+	ContentID int64
+	Idx       int32
+	Filename  string
+	Mime      string
+	SizeBytes int64
+	TextNote  *string
+}
+
 type Content struct {
-	ID             int64
-	StableKey      string
-	Sha256         []byte
-	MessageID      *string
-	InReplyTo      []string
-	ReferencesIds  []string
-	SentAt         *time.Time
-	ReceivedAt     time.Time
-	Subject        string
-	SubjectNorm    string
-	FromAddr       *string
-	FromName       *string
-	FromDomain     *string
-	ToAddrs        []byte
-	CcAddrs        []byte
-	ReplyTo        []byte
-	ListID         *string
-	SizeBytes      int64
-	HasAttachments bool
-	State          string
-	RemovedAt      *time.Time
-	BodyText       *string
-	Snippet        *string
-	TextNote       *string
-	Tsv            interface{}
-	TsvExact       interface{}
+	ID              int64
+	StableKey       string
+	Sha256          []byte
+	MessageID       *string
+	InReplyTo       []string
+	ReferencesIds   []string
+	SentAt          *time.Time
+	ReceivedAt      time.Time
+	Subject         string
+	SubjectNorm     string
+	FromAddr        *string
+	FromName        *string
+	FromDomain      *string
+	ToAddrs         []byte
+	CcAddrs         []byte
+	ReplyTo         []byte
+	ListID          *string
+	SizeBytes       int64
+	HasAttachments  bool
+	State           string
+	RemovedAt       *time.Time
+	BodyText        *string
+	Snippet         *string
+	TextNote        *string
+	Tsv             interface{}
+	TsvExact        interface{}
+	ThreadID        *int64
+	AttachmentText  *string
+	AttachmentsRead bool
 }
 
 type IgnoreRule struct {
@@ -112,4 +124,12 @@ type Suppression struct {
 	ContentID int64
 	Kind      string
 	CreatedAt time.Time
+}
+
+type Thread struct {
+	ID           int64
+	SubjectNorm  string
+	FirstAt      time.Time
+	LastAt       time.Time
+	MessageCount int32
 }

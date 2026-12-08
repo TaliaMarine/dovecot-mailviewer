@@ -18,6 +18,8 @@ export interface LiveRow extends ListRow {
   answered: boolean
   /** Why the message is hidden, in words, when it is: set for the hits of the Ignored view only. */
   hiddenBy?: string
+  /** The conversation the message is in, when a search said so. */
+  threadId?: number
 }
 
 const PAGE = 100

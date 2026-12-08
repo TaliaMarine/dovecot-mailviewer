@@ -29,6 +29,8 @@ var allowedCommands = map[string]bool{
 	"Status": true, "Capability": true, "Noop": true, "Unselect": true, "UIDSearch": true,
 	// Caps sends nothing: it returns the capabilities the server announced at login.
 	"Caps": true,
+	// Idle waits for the server to report a change, and sends nothing else. The watch (watch.go) is the only user.
+	"Idle": true,
 }
 
 // neverCommands are write commands. They are listed separately so the failure message is unmistakable.
@@ -266,7 +268,7 @@ func TestTheGuardCatchesViolations(t *testing.T) {
 		{"expunge", `package x; func f(s S) { s.c.Expunge() }`, checkCommands, "write command"},
 		{"move", `package x; func f(c C) { c.Move(nil, "x") }`, checkCommands, "write command"},
 		{"delete mailbox", `package x; func f(c C) { c.Delete("x") }`, checkCommands, "write command"},
-		{"unlisted command", `package x; func f(c C) { c.Idle() }`, checkCommands, "not on the read-only allowlist"},
+		{"unlisted command", `package x; func f(c C) { c.Namespace() }`, checkCommands, "not on the read-only allowlist"},
 		{"unlisted via field", `package x; func f(s S) { s.c.Enable() }`, checkCommands, "not on the read-only allowlist"},
 		{"select for writing", `package x; func f(c C) { c.Select("INBOX", nil) }`, checkSelect, "EXAMINE"},
 		{"select not read-only", `package x; func f(c C) { c.Select("INBOX", &imap.SelectOptions{ReadOnly: false}) }`, checkSelect, "EXAMINE"},

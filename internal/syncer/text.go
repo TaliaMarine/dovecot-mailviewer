@@ -5,9 +5,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"strings"
+	"sync"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/extract"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/mail"
 	udb "github.com/TaliaMarine/dovecot-mailviewer/internal/userdb/db"
 )
@@ -76,7 +80,8 @@ func (s *Syncer) textPass(ctx context.Context, pool *pgxpool.Pool, q *udb.Querie
 	return read, nil
 }
 
-// readTexts downloads one batch and stores the text of each message in it, in one transaction.
+// readTexts downloads one batch and stores the text of each message in it, in one transaction. Reading the messages
+// (parsing them, and extracting text from their attachments, which may run a tool) is spread over a few workers.
 func (s *Syncer) readTexts(ctx context.Context, pool *pgxpool.Pool, src Source, batch []udb.TextCandidatesRow) (int, error) {
 	contentOf := make(map[uint32]int64, len(batch))
 	uids := make([]uint32, 0, len(batch))
@@ -88,16 +93,34 @@ func (s *Syncer) readTexts(ctx context.Context, pool *pgxpool.Pool, src Source, 
 	if err != nil {
 		return 0, err
 	}
-	out := make([]textRow, 0, len(bodies))
-	for _, b := range bodies {
-		if id, ok := contentOf[b.UID]; ok {
-			out = append(out, readText(id, b.Raw))
+	out := make([]textRow, len(bodies))
+	known := make([]bool, len(bodies))
+	sem := make(chan struct{}, s.cfg.ExtractWorkers)
+	var wg sync.WaitGroup
+	for i, b := range bodies {
+		id, ok := contentOf[b.UID]
+		if !ok {
+			continue
+		}
+		known[i] = true
+		sem <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer func() { <-sem; wg.Done() }()
+			out[i] = readText(ctx, s.cfg.Extractor, id, b.Raw)
+		}()
+	}
+	wg.Wait()
+	rows := make([]textRow, 0, len(out))
+	for i := range out {
+		if known[i] {
+			rows = append(rows, out[i])
 		}
 	}
-	if err := storeTexts(ctx, pool, out); err != nil {
+	if err := storeTexts(ctx, pool, rows); err != nil {
 		return 0, err
 	}
-	return len(out), nil
+	return len(rows), nil
 }
 
 // textRow is one message's text as the index keeps it.
@@ -107,13 +130,25 @@ type textRow struct {
 	Snippet string  `json:"snippet"`
 	SHA256  string  `json:"sha256"`
 	Note    *string `json:"text_note"`
+	// AttachmentText is the names of the attachments and what could be read from them.
+	AttachmentText string   `json:"attachment_text"`
+	Attachments    []attRow `json:"attachments"`
+}
+
+// attRow is one attachment of a message.
+type attRow struct {
+	Idx      int     `json:"idx"`
+	Filename string  `json:"filename"`
+	Mime     string  `json:"mime"`
+	Size     int64   `json:"size_bytes"`
+	Note     *string `json:"text_note"`
 }
 
 // readText turns the raw source of a message into its row. A message that cannot be read at all keeps its place in
 // the index with a note, so the pass does not download it again and again.
-func readText(id int64, raw []byte) textRow {
+func readText(ctx context.Context, ex *extract.Extractor, id int64, raw []byte) textRow {
 	sum := sha256.Sum256(raw)
-	row := textRow{ID: id, SHA256: hex.EncodeToString(sum[:])}
+	row := textRow{ID: id, SHA256: hex.EncodeToString(sum[:]), Attachments: []attRow{}}
 	text, err := mail.PlainText(raw)
 	if err != nil {
 		note := "unreadable"
@@ -122,11 +157,64 @@ func readText(id int64, raw []byte) textRow {
 	}
 	row.Body = text
 	row.Snippet = mail.Snippet(text)
+	row.Attachments, row.AttachmentText = readAttachments(ctx, ex, raw)
 	return row
 }
 
-// storeTexts writes the texts of one batch. Only a message that still awaits its text is changed, so a row that
-// went away or was tombstoned meanwhile is left alone.
+// maxStoredAttachments is how many attachments of one message are recorded.
+const maxStoredAttachments = 100
+
+// readAttachments lists the attachments of a message (not the inline pictures of its HTML), and reads the text of those a
+// reader exists for. The second result is their names and their text, together at most mail.MaxText bytes.
+func readAttachments(ctx context.Context, ex *extract.Extractor, raw []byte) ([]attRow, string) {
+	atts, err := mail.Attachments(raw, extract.MaxInput, func(name, ct string) bool { return extract.KindOf(name, ct) != extract.KindOther })
+	if err != nil {
+		return []attRow{}, ""
+	}
+	rows := []attRow{}
+	var names, texts []string
+	for _, a := range atts {
+		if a.Inline || len(rows) >= maxStoredAttachments {
+			continue
+		}
+		r := attRow{Idx: a.Index, Filename: a.Filename, Mime: a.ContentType, Size: a.Size}
+		names = append(names, a.Filename)
+		switch {
+		case a.TooLarge:
+			note := extract.NoteTooLarge
+			r.Note = &note
+		case a.Data == nil:
+			note := extract.NoteNoExtractor
+			r.Note = &note
+		default:
+			res := ex.Text(ctx, a.Filename, a.ContentType, a.Data)
+			if res.Text != "" {
+				texts = append(texts, res.Text)
+			} else {
+				note := res.Note
+				r.Note = &note
+			}
+		}
+		rows = append(rows, r)
+	}
+	return rows, capText(strings.Join(append(names, texts...), " "), mail.MaxText)
+}
+
+// capText cuts s to at most n bytes without splitting a character.
+func capText(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	cut := n
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
+}
+
+// storeTexts writes the texts of one batch. Only a message that still awaits its text, or whose attachments are still
+// to be read, is changed, so a row that went away or was tombstoned meanwhile is left alone. The attachments of a message
+// are replaced as a whole.
 func storeTexts(ctx context.Context, pool *pgxpool.Pool, rows []textRow) error {
 	if len(rows) == 0 {
 		return nil
@@ -135,10 +223,46 @@ func storeTexts(ctx context.Context, pool *pgxpool.Pool, rows []textRow) error {
 	if err != nil {
 		return err
 	}
-	_, err = pool.Exec(ctx, `
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // after commit this does nothing
+	var updated []int64
+	res, err := tx.Query(ctx, `
 update contents c set body_text = x.body_text, snippet = x.snippet, sha256 = decode(x.sha256, 'hex'), text_note = x.text_note,
-  state = 'text'
-from jsonb_to_recordset($1::jsonb) as x(id bigint, body_text text, snippet text, sha256 text, text_note text)
-where c.id = x.id and c.state = 'metadata'`, j)
-	return err
+  attachment_text = nullif(x.attachment_text, ''), attachments_read = true, state = 'text'
+from jsonb_to_recordset($1::jsonb) as x(id bigint, body_text text, snippet text, sha256 text, text_note text, attachment_text text)
+where c.id = x.id and (c.state = 'metadata' or (c.state = 'text' and not c.attachments_read))
+returning c.id`, j)
+	if err != nil {
+		return err
+	}
+	for res.Next() {
+		var id int64
+		if err := res.Scan(&id); err != nil {
+			res.Close()
+			return err
+		}
+		updated = append(updated, id)
+	}
+	res.Close()
+	if err := res.Err(); err != nil {
+		return err
+	}
+	if len(updated) == 0 {
+		return tx.Commit(ctx)
+	}
+	if _, err := tx.Exec(ctx, "delete from attachments where content_id = any($1::bigint[])", updated); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+insert into attachments (content_id, idx, filename, mime, size_bytes, text_note)
+select x.id, a.idx, a.filename, a.mime, a.size_bytes, a.text_note
+from jsonb_to_recordset($1::jsonb) as x(id bigint, attachments jsonb)
+cross join lateral jsonb_to_recordset(x.attachments) as a(idx int, filename text, mime text, size_bytes bigint, text_note text)
+where x.id = any($2::bigint[])`, j, updated); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }

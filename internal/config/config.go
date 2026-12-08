@@ -57,6 +57,22 @@ type Config struct {
 	IMAPAddr   string `koanf:"imap_addr"`
 	IMAPCAFile string `koanf:"imap_ca_file"`
 
+	// WatchFolder is the folder whose changes are watched live, so that new mail reaches the index within seconds
+	// (docs/spec/04 §3). Every other folder is covered by the periodic poll. "none" turns the watch off, so that every
+	// folder, INBOX included, is read by the poll alone. Stored as "" for "none".
+	WatchFolder string `koanf:"watch_folder"`
+
+	// PdfToText is the path of poppler's pdftotext, which reads the text of PDF attachments so that it can be searched. Empty
+	// looks for it on the PATH; with none, PDFs are indexed by name only.
+	PdfToText string `koanf:"pdftotext"`
+
+	// OCR reads the text of pictures and of PDFs that are scans, in a job of its own (docs/spec/04 §3, G-18). "auto" (the
+	// default) turns it on when tesseract is found, "off" turns it off. Tesseract and pdftoppm are looked for on the PATH
+	// unless FRK_TESSERACT and FRK_PDFTOPPM give their paths.
+	OCR       string `koanf:"ocr"`
+	Tesseract string `koanf:"tesseract"`
+	PdfToPPM  string `koanf:"pdftoppm"`
+
 	// Each user's data lives in a database of their own (ISO-1). UserDBPrefix starts the names of those databases and
 	// roles; it keeps installations that share a Postgres server apart. UserDBRevokeShared also closes the server's
 	// shared databases (postgres, template1) to those roles: turn it on only for a server that is Franking's alone.
@@ -100,6 +116,9 @@ var defaults = map[string]any{
 	"session_idle_timeout":     "8h",
 	"session_absolute_timeout": "168h",
 	"groups_recheck":           "15m",
+
+	"watch_folder": "INBOX",
+	"ocr":          "auto",
 
 	"auth_rate_limit_rps":   0.5,
 	"auth_rate_limit_burst": 10,
@@ -155,6 +174,14 @@ func load(environ []string) (Config, error) {
 	c.TrustedProxies = splitPlain(k.String("trusted_proxies"))
 	c.AdminGroups = splitPlain(k.String("admin_groups"))
 	c.UserGroups = splitPlain(k.String("user_groups"))
+	if strings.EqualFold(strings.TrimSpace(c.WatchFolder), "none") {
+		c.WatchFolder = "" // the watch is off: every folder is read by the poll
+	}
+	switch c.OCR = strings.ToLower(strings.TrimSpace(c.OCR)); c.OCR {
+	case "auto", "off":
+	default:
+		return Config{}, fmt.Errorf("FRK_OCR must be auto or off, not %q", c.OCR)
+	}
 	if err := c.Validate(); err != nil {
 		return Config{}, err
 	}

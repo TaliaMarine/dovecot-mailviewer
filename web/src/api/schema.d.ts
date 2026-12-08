@@ -486,6 +486,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/search/suggest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Values that complete a term being typed
+         * @description The senders, recipients or folders that start with what was typed, most frequent first, with how many shown messages each holds. Ignored mail is neither suggested nor counted.
+         */
+        get: operations["search-suggest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sync": {
         parameters: {
             query?: never;
@@ -1037,6 +1057,11 @@ export interface components {
             snippet: string;
             subject: string;
             /**
+             * Format: int64
+             * @description The conversation the message is in. Search for thread:<id> to list all of it.
+             */
+            thread_id?: number;
+            /**
              * Format: int32
              * @description The message's UID in that folder.
              */
@@ -1063,6 +1088,26 @@ export interface components {
              */
             readonly $schema?: string;
             items: string[];
+        };
+        SuggestOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/SuggestOutputBody.json
+             */
+            readonly $schema?: string;
+            suggestions: components["schemas"]["SuggestionItem"][];
+        };
+        SuggestionItem: {
+            /**
+             * Format: int64
+             * @description How many shown messages it holds.
+             */
+            count: number;
+            /** @description How to show it: a name and an address, say. */
+            label: string;
+            /** @description What goes after the colon. */
+            value: string;
         };
         SyncMailbox: {
             /** @description Left out of the index by the user: still readable live. */
@@ -2416,6 +2461,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HistogramOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "search-suggest": {
+        parameters: {
+            query: {
+                /** @description The field being typed. */
+                field: "from" | "to" | "cc" | "in";
+                /** @description What has been typed after the colon. */
+                prefix?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestOutputBody"];
                 };
             };
             /** @description Error */

@@ -20,8 +20,10 @@ const props = defineProps<{
   ignoreError?: Problem | null
   /** Read in this app. */
   read?: boolean
+  /** The conversation this message is in, when known: the reader offers to show all of it. */
+  threadId?: number
 }>()
-const emit = defineEmits<{ back: []; loadImages: []; trustSender: [address: string]; forgetSender: [address: string]; ignore: []; restore: []; toggleRead: [] }>()
+const emit = defineEmits<{ back: []; loadImages: []; trustSender: [address: string]; forgetSender: [address: string]; ignore: []; restore: []; toggleRead: []; showThread: [] }>()
 
 const { setFrame, hoverUrl, frameHeight, onLoad } = useMailFrame({ navigate: true })
 // The frame may only reach the image proxy, and only when the server proxied images in this very message.
@@ -74,6 +76,7 @@ const shown = computed(() => (props.message?.attachments ?? []).filter((a) => !a
       </div>
       <p v-else class="actions">
         <button type="button" class="act" @click="emit('toggleRead')">{{ read ? 'Mark as unread' : 'Mark as read' }}</button>
+        <button v-if="threadId" type="button" class="act" @click="emit('showThread')">Show the conversation</button>
         <button type="button" class="act" @click="emit('ignore')">Ignore this message</button>
       </p>
       <p v-if="ignoreError" class="problem inline" role="alert">{{ describe(ignoreError) }}</p>
