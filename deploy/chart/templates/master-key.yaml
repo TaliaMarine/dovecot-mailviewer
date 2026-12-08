@@ -1,0 +1,17 @@
+{{- if not .Values.masterKey.existingSecret }}
+# Made once by the cluster's secret generator (kubernetes-secret-generator) and kept: 64 hex characters are the 32 bytes
+# the key is. `helm template` cannot make it, and a chart that made it with `lookup` would not survive a render.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "franking.masterKeySecret" . }}
+  labels:
+    {{- include "franking.labels" . | nindent 4 }}
+  annotations:
+    secret-generator.v1.mittwald.de/autogenerate: master.key
+    secret-generator.v1.mittwald.de/encoding: hex
+    secret-generator.v1.mittwald.de/length: "64"
+    # Argo CD must never prune it: deleting it loses every stored mailbox password.
+    argocd.argoproj.io/sync-options: Prune=false
+type: Opaque
+{{- end }}

@@ -94,7 +94,7 @@ func TestValidateReportsEverythingAtOnce(t *testing.T) {
 	if err == nil {
 		t.Fatal("an empty config was accepted")
 	}
-	for _, want := range []string{"FRK_BASE_URL", "FRK_OIDC_ISSUER_URL", "FRK_OIDC_CLIENT_ID", "FRK_OIDC_CLIENT_SECRET", "FRK_ROLE_CLAIM", "GROUPS", "timeouts"} {
+	for _, want := range []string{"FRK_BASE_URL", "FRK_OIDC_ISSUER_URL", "FRK_OIDC_CLIENT_ID", "FRK_ROLE_CLAIM", "GROUPS", "timeouts"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error does not mention %s: %v", want, err)
 		}
@@ -106,5 +106,14 @@ func TestValidateReportsEverythingAtOnce(t *testing.T) {
 	}
 	if strings.Contains(testConfig().String(), "s3cret") {
 		t.Error("the client secret is printed")
+	}
+}
+
+// A public client (PKCE, no secret) is a valid configuration.
+func TestAPublicClientNeedsNoSecret(t *testing.T) {
+	c := testConfig()
+	c.ClientSecret = ""
+	if err := c.Validate(); err != nil {
+		t.Fatalf("a public client was refused: %v", err)
 	}
 }

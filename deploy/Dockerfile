@@ -11,7 +11,8 @@
 #     -e FRK_DATABASE_URL_FILE=/run/secrets/database-url -e FRK_MASTER_KEY_FILE=/run/secrets/master.key ... \
 #     -v ./master.key:/run/secrets/master.key:ro franking:dev
 #
-# `task image` builds it and `task image:check` proves those properties (docs/ops/image.md).
+# `task image` builds it and `task image:check` proves those properties (docs/ops/image.md). The last stage is the
+# default; `--target worker` builds the variant that also carries the attachment readers.
 
 # ---- the web app -------------------------------------------------------------------------------------------------
 FROM node:26-alpine AS web
@@ -38,6 +39,30 @@ COPY --from=web /src/web/dist/ ./internal/webui/dist/
 ARG VERSION=dev
 ARG COMMIT=
 RUN go build -trimpath -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT}" -o /out/frk ./cmd/frk
+
+# ---- the worker image --------------------------------------------------------------------------------------------
+# The same binary with the tools that read attachments: poppler (pdftotext, pdftoppm) and tesseract with the languages of
+# the archive. Only the worker role needs them, and they are the parsers that touch whatever a stranger attached, so the
+# API and the scheduler stay on the distroless image below. Build it with `--target worker`. Run it read-only with a
+# writable /tmp (the readers work in a directory of their own there), as FRK_ROLES=worker.
+FROM debian:13-slim AS worker
+ARG VERSION=dev
+ARG COMMIT=
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates tzdata poppler-utils \
+      tesseract-ocr tesseract-ocr-eng tesseract-ocr-nld tesseract-ocr-fra tesseract-ocr-deu \
+ && rm -rf /var/lib/apt/lists/* /var/cache/apt/*
+LABEL org.opencontainers.image.title="Franking worker" \
+      org.opencontainers.image.description="Franking with the attachment readers (poppler, tesseract) for the worker role" \
+      org.opencontainers.image.source="https://github.com/TaliaMarine/dovecot-mailviewer" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${COMMIT}"
+COPY --from=server /out/frk /frk
+USER 65532:65532
+ENV FRK_ROLES=worker
+ENTRYPOINT ["/frk"]
+CMD ["serve"]
+HEALTHCHECK --interval=15s --timeout=4s --start-period=20s --retries=3 CMD ["/frk", "healthcheck"]
 
 # ---- the image ---------------------------------------------------------------------------------------------------
 # Distroless static: no shell, no package manager, CA certificates and time zones included, a non-root user (65532).

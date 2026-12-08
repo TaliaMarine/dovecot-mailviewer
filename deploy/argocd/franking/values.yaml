@@ -1,0 +1,29 @@
+---
+# Franking: web and worker Deployments, the PostgreSQL cluster of its own, and the route. See the chart's values.yaml.
+publicURL: https://franking.tusca.be
+
+# Sign-in is built into the app: OIDC with PKCE against the authentik application `franking` (public client, no secret,
+# created with `hlctl ak create app franking --callback https://franking.tusca.be/auth/callback --group homelab-admins`).
+oidc:
+  issuerURL: https://authentik.tusca.be/application/o/franking/
+  clientID: REPLACE-WITH-THE-ID-hlctl-PRINTS
+  adminGroups: [homelab-admins]
+
+# The mail server in this cluster. Its certificate is for dovecot.tusca.be, so the name is used, not the service address.
+imap:
+  addr: dovecot.tusca.be:993
+
+# The archive is read by the two-minute poll (no INBOX to watch). The mail is Dutch, French and English.
+sync:
+  watchFolder: none
+  ocr: auto
+  ocrLang: eng+nld+fra
+
+route:
+  host: franking.tusca.be
+  parentRefs:
+    - {name: default-gateway, namespace: envoy-gateway-system, sectionName: https}
+
+metrics:
+  serviceMonitor:
+    enabled: true

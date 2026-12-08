@@ -1,0 +1,7 @@
+Franking {{ .Chart.AppVersion }} is at {{ .Values.publicURL }}.
+
+Sign in with a member of {{ join ", " (concat .Values.oidc.adminGroups .Values.oidc.userGroups) }}, then connect the mailbox
+on the page that asks for it: the password is typed there and kept encrypted, never in this chart.
+
+The master key (Secret {{ include "franking.masterKeySecret" . }}) was made by the cluster and is the one thing the database
+backup does not hold. Copy it somewhere safe: without it every person connects their mailbox again (docs/ops/keys.md).

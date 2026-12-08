@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "franking.fullname" . }}
+  labels:
+    {{- include "franking.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "franking.selector" (dict "Release" .Release "Chart" .Chart "Values" .Values "component" "web") | nindent 4 }}
+  ports:
+    - {name: http, port: 80, targetPort: http}

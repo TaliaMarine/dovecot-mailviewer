@@ -22,9 +22,11 @@ const (
 type Config struct {
 	// BaseURL is where users reach the app, e.g. https://frk.example. It decides the redirect URI, the
 	// allowed Origin for state-changing requests, and whether cookies are Secure.
-	BaseURL      *url.URL
-	IssuerURL    string
-	ClientID     string
+	BaseURL   *url.URL
+	IssuerURL string
+	ClientID  string
+	// ClientSecret is empty for a public client, which proves itself with PKCE alone. Authentik applications made with
+	// `hlctl ak create app` are public clients, and nothing about them is stored in Git.
 	ClientSecret string
 
 	// RoleClaim names the ID token claim that carries group names. AdminGroups and UserGroups map them to roles.
@@ -48,9 +50,6 @@ func (c Config) Validate() error {
 	}
 	if c.ClientID == "" {
 		errs = append(errs, errors.New("FRK_OIDC_CLIENT_ID is required"))
-	}
-	if c.ClientSecret == "" {
-		errs = append(errs, errors.New("FRK_OIDC_CLIENT_SECRET (or FRK_OIDC_CLIENT_SECRET_FILE) is required"))
 	}
 	if c.RoleClaim == "" {
 		errs = append(errs, errors.New("FRK_ROLE_CLAIM must not be empty"))

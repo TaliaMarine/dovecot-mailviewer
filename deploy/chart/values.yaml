@@ -1,0 +1,93 @@
+# Franking: two Deployments (web: the API and the web app; worker: the sync, the text and OCR jobs and the scheduler),
+# a PostgreSQL cluster of its own, and a route. Everything that has no default here is required: `helm template` says which.
+
+image:
+  # The web image is distroless (one binary, nothing else). The worker image adds poppler and tesseract, the readers of
+  # attachments, which is why the two roles use different images.
+  repository: oci.tusca.be/franking
+  workerRepository: oci.tusca.be/franking-worker
+  tag: ""            # default: the chart's appVersion
+  pullPolicy: IfNotPresent
+
+# Where people reach the app (it decides the sign-in redirect and the cookies).
+publicURL: ""        # https://franking.tusca.be
+
+# Sign-in: OIDC with PKCE against a public client (no secret). Only members of these groups get in: adminGroups become
+# administrators, userGroups ordinary users.
+oidc:
+  issuerURL: ""      # https://authentik.tusca.be/application/o/franking/
+  clientID: ""
+  adminGroups: [homelab-admins]
+  userGroups: []
+
+# The mail server the archive lives on, and what the worker does with it.
+imap:
+  addr: ""           # dovecot.tusca.be:993
+  caSecret: ""       # a Secret with ca.crt, for a server whose certificate is not from a public authority
+sync:
+  watchFolder: none  # none: every folder is read by the two-minute poll (an archive has no INBOX to watch)
+  ocr: auto          # auto | off
+  ocrLang: eng+nld+fra
+  logLevel: info
+
+web:
+  replicas: 1
+  resources:
+    requests: {cpu: 50m, memory: 96Mi}
+    limits: {cpu: 500m, memory: 256Mi}
+worker:
+  # One instance: it holds the IMAP connections and runs the one OCR at a time.
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: "2", memory: 1536Mi}
+  tmpSize: 4Gi       # the readers work in a directory of their own here
+
+# The master key that wraps every user's data key. It is made in the cluster, once, and kept; losing it means every person
+# connects their mailbox again (docs/ops/keys.md), so back it up. Give existingSecret (key master.key) to bring your own.
+masterKey:
+  existingSecret: ""
+
+# The PostgreSQL cluster of Franking. It is its own because each person gets a database and a role of their own, which
+# needs CREATEDB and CREATEROLE, and the extensions (pgvector among them); the shared cluster of the homelab grants no
+# application either. The image is the one Immich uses: PostgreSQL 18 with pgvector.
+postgres:
+  enabled: true
+  imageName: ghcr.io/tensorchord/cloudnative-vectorchord:18.6-1.1.1
+  instances: 1
+  storage:
+    size: 20Gi
+    storageClass: tns-iscsi
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {cpu: "2", memory: 2Gi}
+  # Used when postgres.enabled is false: the Secret that holds the control database's connection URI under `uri`.
+  existingSecret: ""
+
+# Served through a gateway; TLS is the gateway's.
+route:
+  host: ""
+  parentRefs:
+    - {name: default-gateway, namespace: envoy-gateway-system, sectionName: https}
+
+# Addresses of the proxies in front of the web pods (the gateway's), whose X-Forwarded-For is believed. Without them every
+# request looks like it comes from the gateway.
+trustedProxies: []
+
+networkPolicy:
+  enabled: true
+  # The web pods fetch the remote images of a message for people who ask for them, through the image proxy, which refuses
+  # private addresses itself. Turn this off to close the Internet to them.
+  remoteImages: true
+  # Where the sign-in provider is reached: through the gateway, as the other applications do.
+  gateway:
+    namespace: envoy-gateway-system
+    gatewayName: default-gateway
+  # Where the mail server's pods are, matched after the service has been translated to its pod port.
+  dovecot:
+    namespace: dovecot
+    appName: dovecot
+    port: "993"
+
+metrics:
+  serviceMonitor:
+    enabled: false

@@ -1,0 +1,16 @@
+{{- if .Values.metrics.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "franking.fullname" . }}
+  labels:
+    {{- include "franking.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  selector:
+    matchLabels:
+      {{- include "franking.selector" (dict "Release" .Release "Chart" .Chart "Values" .Values "component" "web") | nindent 6 }}
+  endpoints:
+    - {port: http, path: /metrics, interval: 30s}
+{{- end }}

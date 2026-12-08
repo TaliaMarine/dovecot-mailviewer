@@ -1,0 +1,87 @@
+{{- if .Values.networkPolicy.enabled }}
+# Cilium policies (the cluster has no default deny: a pod that a policy selects is denied everything it does not list, in
+# the directions the policy lists). Cilium checks addresses after the service has been translated, so the mail server and
+# the gateway are matched by their pods and pod ports.
+{{- $np := .Values.networkPolicy }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ include "franking.fullname" . }}-web
+  labels:
+    {{- include "franking.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  endpointSelector:
+    matchLabels:
+      {{- include "franking.selector" (dict "Release" .Release "Chart" .Chart "Values" .Values "component" "web") | nindent 6 }}
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ $np.gateway.namespace }}
+      toPorts: [{ports: [{port: "8080", protocol: TCP}]}]
+    - fromEntities: [host]          # the kubelet's probes
+      toPorts: [{ports: [{port: "8080", protocol: TCP}]}]
+  egress:
+    - toEntities: [kube-apiserver]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts: [{ports: [{port: "53", protocol: ANY}]}]
+    # The database.
+    - toEndpoints:
+        - matchLabels:
+            cnpg.io/cluster: {{ include "franking.pgName" . }}
+      toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
+    # The mail server: sign-in checks the mailbox password, and a click opens a message.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ $np.dovecot.namespace }}
+            app.kubernetes.io/name: {{ $np.dovecot.appName }}
+      toPorts: [{ports: [{port: {{ $np.dovecot.port | quote }}, protocol: TCP}]}]
+    # The sign-in provider, through the gateway.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ $np.gateway.namespace }}
+            gateway.envoyproxy.io/owning-gateway-name: {{ $np.gateway.gatewayName }}
+      toPorts: [{ports: [{port: "10443", protocol: TCP}, {port: "443", protocol: TCP}]}]
+    {{- if $np.remoteImages }}
+    - toEntities: [world]           # remote images of a message, through the image proxy (it refuses private addresses)
+      toPorts: [{ports: [{port: "443", protocol: TCP}, {port: "80", protocol: TCP}]}]
+    {{- end }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ include "franking.fullname" . }}-worker
+  labels:
+    {{- include "franking.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  endpointSelector:
+    matchLabels:
+      {{- include "franking.selector" (dict "Release" .Release "Chart" .Chart "Values" .Values "component" "worker") | nindent 6 }}
+  ingress:
+    - fromEntities: [host]          # the kubelet's probes
+      toPorts: [{ports: [{port: "8080", protocol: TCP}]}]
+  egress:
+    - toEntities: [kube-apiserver]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts: [{ports: [{port: "53", protocol: ANY}]}]
+    - toEndpoints:
+        - matchLabels:
+            cnpg.io/cluster: {{ include "franking.pgName" . }}
+      toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
+    # The mail server, and nothing else: the readers of attachments have no way out to the Internet.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ $np.dovecot.namespace }}
+            app.kubernetes.io/name: {{ $np.dovecot.appName }}
+      toPorts: [{ports: [{port: {{ $np.dovecot.port | quote }}, protocol: TCP}]}]
+{{- end }}

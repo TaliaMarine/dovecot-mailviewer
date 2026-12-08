@@ -56,11 +56,16 @@ func (i *idp) get(ctx context.Context) (*idpState, error) {
 		EndSession string `json:"end_session_endpoint"`
 	}
 	_ = p.Claims(&extra)
+	endpoint := p.Endpoint()
+	if i.cfg.ClientSecret == "" {
+		// A public client sends its id in the request body: there is no secret to put in a header.
+		endpoint.AuthStyle = oauth2.AuthStyleInParams
+	}
 	i.st = &idpState{
 		provider: p,
 		oauth: oauth2.Config{
 			ClientID: i.cfg.ClientID, ClientSecret: i.cfg.ClientSecret,
-			Endpoint: p.Endpoint(), RedirectURL: i.cfg.RedirectURL(), Scopes: scopes,
+			Endpoint: endpoint, RedirectURL: i.cfg.RedirectURL(), Scopes: scopes,
 		},
 		verifier:   p.Verifier(&oidc.Config{ClientID: i.cfg.ClientID}),
 		endSession: extra.EndSession,

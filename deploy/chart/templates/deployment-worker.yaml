@@ -1,0 +1,64 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "franking.fullname" . }}-worker
+  labels:
+    {{- include "franking.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  replicas: 1
+  # One at a time: a second pod would only repeat the first one's watches while the first still runs.
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      {{- include "franking.selector" (dict "Release" .Release "Chart" .Chart "Values" .Values "component" "worker") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "franking.labels" . | nindent 8 }}
+        app.kubernetes.io/component: worker
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: worker
+          image: {{ .Values.image.workerRepository }}:{{ include "franking.tag" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["serve"]
+          env:
+            - {name: FRK_ROLES, value: "worker,scheduler"}
+            - {name: FRK_WATCH_FOLDER, value: {{ .Values.sync.watchFolder | quote }}}
+            - {name: FRK_OCR, value: {{ .Values.sync.ocr | quote }}}
+            - {name: FRK_OCR_LANG, value: {{ .Values.sync.ocrLang | quote }}}
+            {{- include "franking.env" . | nindent 12 }}
+          ports:
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 20
+            failureThreshold: 3
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 3
+            failureThreshold: 40
+          resources:
+            {{- toYaml .Values.worker.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            {{- include "franking.mounts" . | nindent 12 }}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        {{- include "franking.volumes" . | nindent 8 }}
+        - name: tmp
+          emptyDir: {sizeLimit: {{ .Values.worker.tmpSize | quote }}}
