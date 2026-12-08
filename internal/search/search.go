@@ -47,6 +47,8 @@ type Hit struct {
 	IgnoredByHand bool
 	IgnoredBy     []string
 	Rank          float32
+	// GroupCount is how many messages of the group match, for results grouped by conversation or sender. 1 otherwise.
+	GroupCount int
 	// SubjectParts and SnippetParts are the subject and the snippet cut at the words searched for. Empty when none of
 	// them is in it; the plain Subject and Snippet are then all there is.
 	SubjectParts, SnippetParts []Part
@@ -64,6 +66,14 @@ type Service struct {
 //
 // A query that cannot be parsed or planned returns a *query.Error that says where the problem is.
 func (s *Service) Search(ctx context.Context, userID int64, text string, limit int) ([]Hit, error) {
+	return s.SearchBy(ctx, userID, text, limit, GroupNone)
+}
+
+// SearchBy is Search with the results grouped: one row for each conversation or sender, the best match of each.
+func (s *Service) SearchBy(ctx context.Context, userID int64, text string, limit int, group Group) ([]Hit, error) {
+	if !group.Valid() {
+		return nil, ErrGroup
+	}
 	if strings.TrimSpace(text) == "" {
 		return nil, ErrEmptyQuery
 	}
@@ -85,7 +95,7 @@ func (s *Service) Search(ctx context.Context, userID int64, text string, limit i
 	if err != nil {
 		return nil, err
 	}
-	plan, err := compile(q, s.clock(), limit, sc)
+	plan, err := compile(q, s.clock(), limit, sc, group)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +112,7 @@ func (s *Service) Search(ctx context.Context, userID int64, text string, limit i
 		var flags []string
 		var thread *int64
 		if err := rows.Scan(&h.ID, &h.Subject, &fromName, &fromAddr, &h.SentAt, &h.ReceivedAt, &snippet, &h.HasAttachments,
-			&h.Mailbox, &uid, &validity, &flags, &h.Rank, &h.Read, &thread); err != nil {
+			&h.Mailbox, &uid, &validity, &flags, &h.Rank, &h.Read, &thread, &h.GroupCount); err != nil {
 			return nil, err
 		}
 		h.UID, h.UIDValidity = uint32(uid), uint32(validity)

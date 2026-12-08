@@ -84,8 +84,28 @@ describe('running a search', () => {
     expect(s.total.value).toBe(2)
     expect(s.facets.value?.mailboxes[0]?.name).toBe('INBOX')
     expect(s.buckets.value).toEqual([{ month: '2025-03', count: 2 }])
-    expect(seen.sort()).toEqual(['/search/facets?q=budget', '/search/histogram?q=budget', '/search?q=budget'])
+    expect(seen.sort()).toEqual(['/search/facets?q=budget', '/search/histogram?q=budget', '/search/parse?q=budget', '/search?q=budget'])
     expect(s.error.value).toBeNull()
+  })
+
+  it('asks for one row for each conversation or sender when told to, and shows how many match', async () => {
+    const urls: string[] = []
+    const client = createApi((async (req: Request) => {
+      const url = new URL(req.url)
+      urls.push(url.pathname.replace('/api/v1', '') + url.search)
+      if (url.pathname.endsWith('/search')) return json({ hits: [hit(1, { group_count: 4 }), hit(2, { group_count: 1 })] })
+      if (url.pathname.endsWith('/facets')) return json(facets(5))
+      return json({ buckets: [] })
+    }) as unknown as typeof fetch)
+    const s = useSearch(client)
+    await s.run('plan')
+    expect(urls.find((u) => u.startsWith('/search?'))).not.toContain('group=')
+    await s.setGroup('thread')
+    expect(urls.filter((u) => u.startsWith('/search?')).at(-1)).toContain('group=thread')
+    expect(s.hits.value[0]?.groupCount).toBe(4)
+    expect(s.hits.value[1]?.groupCount).toBeUndefined()
+    await s.setGroup('messages')
+    expect(urls.filter((u) => u.startsWith('/search?')).at(-1)).not.toContain('group=')
   })
 
   it('shows the server’s reason when it refuses the query, and no results', async () => {

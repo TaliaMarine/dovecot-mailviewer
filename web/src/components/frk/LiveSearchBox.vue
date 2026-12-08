@@ -19,7 +19,14 @@ const emit = defineEmits<{ 'update:modelValue': [value: string]; submit: []; cle
 const input = ref<HTMLInputElement>()
 const errorId = useId()
 const listId = useId()
-defineExpose({ focus: () => input.value?.focus() })
+defineExpose({
+  focus: () => input.value?.focus(),
+  /** Focuses the box with part of its text selected: where a chip being edited is. */
+  select: (from: number, to: number) => {
+    input.value?.focus()
+    input.value?.setSelectionRange(from, to)
+  },
+})
 
 // Suggestions for the term being typed. They come after a short pause, and an answer for text that has changed since is
 // dropped, so a slow one can never offer what no longer fits.

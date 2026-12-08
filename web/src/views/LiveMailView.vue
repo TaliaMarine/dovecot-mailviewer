@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The real mail screen (P1): folders, the open folder newest first, and the open message, all read live from the
 // user's Dovecot mailbox. Search, lenses, tags and the timeline arrive with the index (P2).
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useDisplay } from 'vuetify'
 import { useRoute, useRouter } from 'vue-router'
 import { useStorage } from '@vueuse/core'
@@ -14,6 +14,7 @@ import LiveLensDialog from '@/components/frk/LiveLensDialog.vue'
 import LiveLensList from '@/components/frk/LiveLensList.vue'
 import LiveReader from '@/components/frk/LiveReader.vue'
 import LiveRuleDialog from '@/components/frk/LiveRuleDialog.vue'
+import LiveQueryChips from '@/components/frk/LiveQueryChips.vue'
 import LiveScrubber from '@/components/frk/LiveScrubber.vue'
 import LiveSearchBox from '@/components/frk/LiveSearchBox.vue'
 import LiveSidebar from '@/components/frk/LiveSidebar.vue'
@@ -22,6 +23,7 @@ import { useLiveMail, type LiveRow } from '@/composables/useLiveMail'
 import { useIgnore } from '@/composables/useIgnore'
 import { useLenses, type Lens, type LensTemplate } from '@/composables/useLenses'
 import { useSearch } from '@/composables/useSearch'
+import type { QueryChip, SearchGroup } from '@/composables/useSearch'
 import { api } from '@/api/client'
 import { createSuggester } from '@/search/suggest'
 import { hasTerm, monthOf, quoteValue, toggleField } from '@/search/terms'
@@ -75,7 +77,7 @@ const now = Date.now()
 
 // The open folder and message live in the URL, so reload and back/forward restore them (12 §9).
 function pushState() {
-  void router.replace({ query: { ...route.query, f: mail.folder.value || undefined, m: mail.selectedId.value || undefined, q: search.query.value || undefined } })
+  void router.replace({ query: { ...route.query, f: mail.folder.value || undefined, m: mail.selectedId.value || undefined, q: search.query.value || undefined, g: search.group.value === 'messages' ? undefined : search.group.value } })
 }
 
 // Searching: the box runs the query on Enter; the facets and the timeline edit the query and run it again.
@@ -199,7 +201,16 @@ async function addTemplate(t: LensTemplate) {
 const readerThread = computed(() => search.hits.value.find((h) => h.id === mail.selectedId.value)?.threadId)
 function showThread() {
   const id = readerThread.value
+  // A conversation is listed message by message: one row for it would hide the very messages being asked for.
+  search.group.value = 'messages'
   if (id) void facet(() => search.run(`thread:${id}`))
+}
+
+/** Editing a chip: the box shows the query, with that clause selected. */
+async function editChip(c: QueryChip) {
+  search.text.value = search.query.value
+  await nextTick()
+  searchBox.value?.select(c.from, c.to)
 }
 
 function toggleIgnoredView() {
@@ -361,6 +372,7 @@ onMounted(async () => {
   // A query in the address runs again on a fresh load. This waits for the folder to load, so the person may already have
   // searched by then: a search that is running or has run wins, and the address is not searched a second time.
   const q = typeof route.query.q === 'string' ? route.query.q : ''
+  if (route.query.g === 'thread' || route.query.g === 'sender') search.group.value = route.query.g
   if (q && !search.query.value) {
     await search.run(q)
     void search.refreshIndexing()
@@ -377,11 +389,21 @@ watch(mail.connectNeeded, (why) => {
   if (why) void router.replace({ name: 'connect', query: { return: route.fullPath, ...(why === 'failed' ? { reason: 'failed' } : {}) } })
 })
 
+const groupChoices: { id: SearchGroup; label: string }[] = [
+  { id: 'messages', label: 'Messages' },
+  { id: 'thread', label: 'Conversations' },
+  { id: 'sender', label: 'Senders' },
+]
 const folderTitle = computed(() => (searchActive.value ? 'Search results' : mail.folder.value || 'Mail'))
 const status = computed(() => {
   if (searchActive.value) {
     if (search.loading.value && !search.hits.value.length) return 'Searching…'
     const n = search.total.value
+    if (search.group.value !== 'messages') {
+      const rows = search.hits.value.length
+      const what = search.group.value === 'thread' ? (rows === 1 ? 'conversation' : 'conversations') : rows === 1 ? 'sender' : 'senders'
+      return `${rows.toLocaleString('en')} ${what}, ${n.toLocaleString('en')} ${n === 1 ? 'message' : 'messages'}`
+    }
     if (n > search.hits.value.length) return `${search.hits.value.length.toLocaleString('en')} shown of ${n.toLocaleString('en')}`
     return `${n.toLocaleString('en')} ${n === 1 ? 'result' : 'results'}`
   }
@@ -503,6 +525,9 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
             <button v-if="!searchActive" type="button" class="tool small" aria-label="Reload this folder" title="Reload this folder" @click="open(mail.folder.value)">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="mdiRefresh" /></svg>
             </button>
+            <div v-if="searchActive && !ignoredView" class="seg words" role="group" aria-label="Show results as">
+              <button v-for="g in groupChoices" :key="g.id" type="button" :aria-pressed="search.group.value === g.id" @click="facet(() => search.setGroup(g.id))">{{ g.label }}</button>
+            </div>
             <div class="seg" role="group" aria-label="Row density">
               <button type="button" :aria-pressed="density === 'comfortable'" title="Comfortable rows" @click="density = 'comfortable'">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="mdiFormatListText" /></svg><span class="sr-only">Comfortable rows</span>
@@ -513,6 +538,7 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
             </div>
           </div>
 
+          <LiveQueryChips v-if="searchActive && !ignoredView" :chips="search.chips.value" @run="(q: string) => facet(() => search.run(q))" @edit="editChip" />
           <LiveScrubber
             v-if="searchActive"
             :buckets="search.buckets.value"
@@ -723,6 +749,7 @@ svg {
   flex: 1;
 }
 .seg {
+  flex: none;
   display: flex;
   border: 1px solid var(--frk-hairline);
   border-radius: var(--frk-radius-control);
@@ -743,6 +770,11 @@ svg {
 .seg button[aria-pressed='true'] {
   background: var(--frk-select);
   color: var(--frk-registered);
+}
+.seg.words button {
+  width: auto;
+  padding: 0 10px;
+  font-size: 12px;
 }
 .seg svg {
   width: 18px;

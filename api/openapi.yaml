@@ -716,6 +716,23 @@ components:
         - name
         - build
       type: object
+    ParseOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/ParseOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        chips:
+          items:
+            $ref: "#/components/schemas/QueryChip"
+          type: array
+      required:
+        - chips
+      type: object
     PreviewInputBody:
       additionalProperties: false
       properties:
@@ -785,6 +802,50 @@ components:
         - subject
         - from
         - received_at
+      type: object
+    QueryChip:
+      additionalProperties: false
+      properties:
+        field:
+          description: "For a field term: the name before the colon."
+          type: string
+        flipped:
+          description: The query with this clause negated, or its minus taken off. Absent for an OR or a group.
+          type: string
+        from:
+          description: Where the clause starts in the query, in UTF-16 code units (what a text input's selection counts).
+          format: int64
+          type: integer
+        kind:
+          enum:
+            - word
+            - phrase
+            - field
+            - or
+            - group
+          type: string
+        negated:
+          description: The clause has a minus in front of it.
+          type: boolean
+        text:
+          description: The clause as written.
+          type: string
+        to:
+          description: Where it ends.
+          format: int64
+          type: integer
+        value:
+          description: "For a word, phrase or field term: its value, without quotes."
+          type: string
+        without:
+          description: The query with this clause taken out.
+          type: string
+      required:
+        - text
+        - kind
+        - from
+        - to
+        - without
       type: object
     ReadLookupInputBody:
       additionalProperties: false
@@ -867,6 +928,10 @@ components:
           type: boolean
         from:
           $ref: "#/components/schemas/SearchPerson"
+        group_count:
+          description: "With group: how many messages of the conversation or sender match. Otherwise 1."
+          format: int64
+          type: integer
         has_attachments:
           type: boolean
         id:
@@ -951,6 +1016,7 @@ components:
         - flagged
         - answered
         - rank
+        - group_count
       type: object
     SearchOutputBody:
       additionalProperties: false
@@ -2166,6 +2232,16 @@ paths:
             maximum: 200
             minimum: 1
             type: integer
+        - description: "Return one message for each conversation or each sender: the best match, with how many of its group match. Without it, every matching message is returned."
+          explode: false
+          in: query
+          name: group
+          schema:
+            description: "Return one message for each conversation or each sender: the best match, with how many of its group match. Without it, every matching message is returned."
+            enum:
+              - thread
+              - sender
+            type: string
       responses:
         "200":
           content:
@@ -2244,6 +2320,37 @@ paths:
       security:
         - session: []
       summary: How the matching mail is spread over time
+      tags:
+        - search
+  /search/parse:
+    get:
+      description: Each clause of the query (a word, a phrase, a field term, an OR or a group) with where it is, and the query with it taken out or negated. A query that cannot be read is refused with the place it went wrong.
+      operationId: search-parse
+      parameters:
+        - description: The query to cut into clauses.
+          explode: false
+          in: query
+          name: q
+          schema:
+            description: The query to cut into clauses.
+            maxLength: 500
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ParseOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Cut a query into its clauses
       tags:
         - search
   /search/suggest:

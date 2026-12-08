@@ -139,3 +139,11 @@ turned into pictures by `pdftoppm` (poppler). Both are looked for on the PATH, o
 `FRK_OCR=off` turns it off; with no `tesseract` it is off by itself, and the attachments say "waiting for OCR". Only
 English is read, and only the first 5 pages of a PDF. The job fetches each message again from the server, since
 attachments are not kept (decisions OCR-1 to OCR-4).
+
+## Reading the results
+
+- Each hit carries `subject_parts` and `snippet_parts`: the text cut at the words searched for, which the list marks.
+  A match in the people, in a prefix term or beyond the first 60,000 characters of the text leaves the stored snippet.
+- `GET /search?group=thread` and `group=sender` return one row for each conversation or sender, with `group_count`.
+- `GET /search/parse?q=…` cuts a query into clauses (words, phrases, field terms, ORs, groups) with where each is and the
+  query without it or negated. A query that cannot be read is refused with its place, as the search is.

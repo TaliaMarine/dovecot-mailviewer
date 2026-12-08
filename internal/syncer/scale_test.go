@@ -81,6 +81,26 @@ func TestScale(t *testing.T) {
 	p95("from: and a date", "from:alice after:2024-01-01", 20)
 	p95("body: (unindexed)", "body:invoice", 5)
 
+	// Results grouped by conversation or sender rank every matching message first, so they cost more than the plain kind.
+	grouped := func(name, q string, g search.Group) {
+		var took []time.Duration
+		rows := 0
+		for i := 0; i < 10; i++ {
+			s := time.Now()
+			h, err := svc.SearchBy(ctx, f.uid, q, 50, g)
+			took = append(took, time.Since(s))
+			if err != nil {
+				t.Fatalf("%s %q: %v", name, q, err)
+			}
+			rows = len(h)
+		}
+		sort.Slice(took, func(i, j int) bool { return took[i] < took[j] })
+		t.Logf("SEARCH %-28s %5d rows, p95 %s over 10 runs", name+":", rows, took[(len(took)*95)/100].Round(time.Millisecond))
+	}
+	grouped("keyword by conversation", "budget", search.GroupThread)
+	grouped("keyword by sender", "budget", search.GroupSender)
+	grouped("everything by conversation", "in:any", search.GroupThread)
+
 	// The timeline and the facets are what the scrubber and the rail wait for. The first answer is cold, so it is reported on
 	// its own; the bar is judged on the p95 of ten.
 	var months int

@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -136,7 +137,10 @@ func ValidateRule(root query.Node, now time.Time) error {
 
 // compile plans a query: a statement that returns the matching messages, best match first, and at most limit of
 // them. The limit is the last parameter. rules are the active ignore rules, which hide what they match.
-func compile(q query.Query, now time.Time, limit int, sc scope) (Plan, error) {
+//
+// With a Group, the result has one row for each group of matching messages (a conversation, or a sender): the best
+// match of the group, with the number of messages of the group that match.
+func compile(q query.Query, now time.Time, limit int, sc scope, group Group) (Plan, error) {
 	where, c, err := whereOf(q.Root, now, sc, viewOf(q.Root))
 	if err != nil {
 		return Plan{}, err
@@ -149,9 +153,35 @@ func compile(q query.Query, now time.Time, limit int, sc scope) (Plan, error) {
 		rank = fmt.Sprintf("greatest(ts_rank_cd(c.tsv, websearch_to_tsquery('english', %s)), "+
 			"ts_rank_cd(c.tsv_exact, websearch_to_tsquery('simple', unaccent(%s))))::real", joined, joined)
 	}
+	if key := group.key(); key != "" {
+		// The winner of each group is picked among the matching messages first, and only the winners are given a folder
+		// to open from: the lookup of a copy costs most of the statement, and a group needs it once.
+		sql := fmt.Sprintf(`select c.id, c.subject, c.from_name, c.from_addr, c.sent_at, c.received_at, c.snippet, c.has_attachments,
+  loc.mailbox, loc.uid, loc.uidvalidity, loc.flags, g.rank,
+  exists (select 1 from read_state rs where rs.content_id = c.id) as is_read, c.thread_id, g.group_n
+from (
+  select c.id, %[1]s as rank,
+    row_number() over (partition by %[2]s order by %[1]s desc, c.received_at desc, c.id desc) as rn,
+    count(*) over (partition by %[2]s) as group_n
+  from contents c
+  where %[4]s
+) g
+join contents c on c.id = g.id
+join lateral (
+  select m.name as mailbox, l.uid, l.uidvalidity, l.flags
+  from message_locations l join mailboxes m on m.id = l.mailbox_id
+  where l.content_id = c.id and l.expunged_at is null and not m.excluded
+  order by upper(m.name) = upper(%[3]s) desc, m.name = 'INBOX' desc, l.internal_date desc
+  limit 1
+) loc on true
+where g.rn = 1
+order by g.rank desc, c.received_at desc, c.id desc
+limit %[5]s`, rank, key, prefer, where, c.arg(int64(limit)))
+		return Plan{SQL: sql, Args: c.args, Words: c.words}, nil
+	}
 	sql := fmt.Sprintf(`select c.id, c.subject, c.from_name, c.from_addr, c.sent_at, c.received_at, c.snippet, c.has_attachments,
   loc.mailbox, loc.uid, loc.uidvalidity, loc.flags, %s as rank,
-  exists (select 1 from read_state rs where rs.content_id = c.id) as is_read, c.thread_id
+  exists (select 1 from read_state rs where rs.content_id = c.id) as is_read, c.thread_id, 1 as group_n
 from contents c
 join lateral (
   select m.name as mailbox, l.uid, l.uidvalidity, l.flags
@@ -164,6 +194,36 @@ where %s
 order by rank desc, c.received_at desc, c.id desc
 limit %s`, rank, prefer, where, c.arg(int64(limit)))
 	return Plan{SQL: sql, Args: c.args, Words: c.words}, nil
+}
+
+// Group says what the results are one row of.
+type Group string
+
+const (
+	// GroupNone is one row for each message.
+	GroupNone Group = ""
+	// GroupThread is one row for each conversation.
+	GroupThread Group = "thread"
+	// GroupSender is one row for each sender address.
+	GroupSender Group = "sender"
+)
+
+// ErrGroup means a grouping this search does not know.
+var ErrGroup = errors.New("search: unknown grouping")
+
+// Valid reports whether g is a grouping.
+func (g Group) Valid() bool { return g == GroupNone || g == GroupThread || g == GroupSender }
+
+// key is the SQL that gives the group of a message (aliased c): messages with the same value are one row. A message
+// with no thread, or no sender address, is a group of its own.
+func (g Group) key() string {
+	switch g {
+	case GroupThread:
+		return "coalesce(c.thread_id, -c.id)"
+	case GroupSender:
+		return "coalesce(nullif(lower(c.from_addr), ''), 'id:' || c.id)"
+	}
+	return ""
 }
 
 // whereOf compiles the condition of a query over the candidate messages (aliased c), with the visibility its view

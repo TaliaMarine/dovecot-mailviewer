@@ -17,7 +17,7 @@ import (
 
 // SearchService is what the search endpoints need.
 type SearchService interface {
-	Search(ctx context.Context, userID int64, query string, limit int) ([]search.Hit, error)
+	SearchBy(ctx context.Context, userID int64, query string, limit int, group search.Group) ([]search.Hit, error)
 	Facets(ctx context.Context, userID int64, query string) (search.Facets, error)
 	Histogram(ctx context.Context, userID int64, query string) ([]search.Bucket, error)
 	Suggest(ctx context.Context, userID int64, field, prefix string, limit int) ([]search.Suggestion, error)
@@ -94,6 +94,29 @@ type SearchPerson struct {
 	Address string `json:"address,omitempty"`
 }
 
+// QueryChip is one clause of a query: a unit that can be removed, negated or edited.
+type QueryChip struct {
+	Text    string `json:"text" doc:"The clause as written."`
+	Kind    string `json:"kind" enum:"word,phrase,field,or,group"`
+	Field   string `json:"field,omitempty" doc:"For a field term: the name before the colon."`
+	Value   string `json:"value,omitempty" doc:"For a word, phrase or field term: its value, without quotes."`
+	Negated bool   `json:"negated,omitempty" doc:"The clause has a minus in front of it."`
+	From    int    `json:"from" doc:"Where the clause starts in the query, in UTF-16 code units (what a text input's selection counts)."`
+	To      int    `json:"to" doc:"Where it ends."`
+	Without string `json:"without" doc:"The query with this clause taken out."`
+	Flipped string `json:"flipped,omitempty" doc:"The query with this clause negated, or its minus taken off. Absent for an OR or a group."`
+}
+
+type parseInput struct {
+	Query string `query:"q" maxLength:"500" doc:"The query to cut into clauses."`
+}
+
+type parseOutput struct {
+	Body struct {
+		Chips []QueryChip `json:"chips" nullable:"false"`
+	}
+}
+
 // SnippetPart is a stretch of the subject or of the text, and whether it is one of the words searched for.
 type SnippetPart struct {
 	Text  string `json:"text"`
@@ -133,11 +156,13 @@ type SearchHit struct {
 	IgnoredByHand  bool          `json:"ignored_by_hand,omitempty" doc:"Hidden by a manual ignore. Set only in the Ignored view."`
 	IgnoredBy      []string      `json:"ignored_by,omitempty" doc:"Names of the rules that hide this message. Set only in the Ignored view."`
 	Rank           float32       `json:"rank" doc:"How well it matches. Higher is better."`
+	GroupCount     int           `json:"group_count" doc:"With group: how many messages of the conversation or sender match. Otherwise 1."`
 }
 
 type searchInput struct {
 	Query string `query:"q" required:"true" minLength:"1" maxLength:"500" doc:"What to look for, in the search language: words, \"phrases\", OR, -to-leave-out, and fields such as from:alice, subject:\"budget review\", in:INBOX, has:attachment, after:2025-03-01 or size:>5MB."`
 	Limit int    `query:"limit" default:"50" minimum:"1" maximum:"200" doc:"How many messages to return at most."`
+	Group string `query:"group" enum:"thread,sender" doc:"Return one message for each conversation or each sender: the best match, with how many of its group match. Without it, every matching message is returned."`
 }
 
 type searchOutput struct {
@@ -159,7 +184,7 @@ func registerSearch(api huma.API, svc SearchService, log *slog.Logger) {
 		if !ok {
 			return nil, huma.Error401Unauthorized("Sign in to continue.")
 		}
-		hits, err := svc.Search(ctx, s.User.ID, in.Query, in.Limit)
+		hits, err := svc.SearchBy(ctx, s.User.ID, in.Query, in.Limit, search.Group(in.Group))
 		if err != nil {
 			if errors.Is(err, search.ErrEmptyQuery) {
 				return nil, huma.Error400BadRequest("Type something to search for.")
@@ -175,7 +200,7 @@ func registerSearch(api huma.API, svc SearchService, log *slog.Logger) {
 			out.Body.Hits = append(out.Body.Hits, SearchHit{
 				ID: h.ID, Subject: h.Subject, From: SearchPerson{Name: h.FromName, Address: h.FromAddr}, SentAt: h.SentAt,
 				ReceivedAt: h.ReceivedAt, Snippet: h.Snippet, SnippetParts: partsOf(h.SnippetParts), SubjectParts: partsOf(h.SubjectParts), HasAttachments: h.HasAttachments, Mailbox: h.Mailbox,
-				UID: h.UID, Rank: h.Rank,
+				UID: h.UID, Rank: h.Rank, GroupCount: h.GroupCount,
 				MessageID: mailbox.EncodeID(h.Mailbox, h.UIDValidity, h.UID),
 				Seen:      h.Seen, Read: h.Read, ThreadID: h.ThreadID, Flagged: h.Flagged, Answered: h.Answered,
 				IgnoredByHand: h.IgnoredByHand, IgnoredBy: h.IgnoredBy,
@@ -231,6 +256,30 @@ func registerSearch(api huma.API, svc SearchService, log *slog.Logger) {
 		out.Body.Buckets = make([]HistogramBucket, 0, len(b))
 		for _, x := range b {
 			out.Body.Buckets = append(out.Body.Buckets, HistogramBucket{Month: x.Month, Count: x.Count})
+		}
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "search-parse", Method: http.MethodGet, Path: "/search/parse", Tags: []string{"search"}, Security: session,
+		Summary:     "Cut a query into its clauses",
+		Description: "Each clause of the query (a word, a phrase, a field term, an OR or a group) with where it is, and the query with it taken out or negated. A query that cannot be read is refused with the place it went wrong.",
+	}, func(ctx context.Context, in *parseInput) (*parseOutput, error) {
+		if _, ok := auth.FromContext(ctx); !ok {
+			return nil, huma.Error401Unauthorized("Sign in to continue.")
+		}
+		chips, err := search.Chips(in.Query)
+		if err != nil {
+			if qerr := queryError(err); qerr != nil {
+				return nil, qerr
+			}
+			return nil, mapError(log, err)
+		}
+		out := &parseOutput{}
+		out.Body.Chips = make([]QueryChip, 0, len(chips))
+		for _, c := range chips {
+			out.Body.Chips = append(out.Body.Chips, QueryChip{Text: c.Text, Kind: c.Kind, Field: c.Field, Value: c.Value,
+				Negated: c.Negated, From: c.From, To: c.To, Without: c.Without, Flipped: c.Flipped})
 		}
 		return out, nil
 	})

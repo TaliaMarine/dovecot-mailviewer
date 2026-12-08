@@ -6,12 +6,10 @@ defineProps<{ text: string; parts?: readonly TextPart[] }>()
 </script>
 
 <template>
-  <template v-if="parts?.length"
-    ><template v-for="(p, i) in parts" :key="i"
-      ><mark v-if="p.match" class="hit">{{ p.text }}</mark
-      ><template v-else>{{ p.text }}</template></template
-    ></template
-  ><template v-else>{{ text }}</template>
+  <span v-if="parts?.length">
+    <component :is="p.match ? 'mark' : 'span'" v-for="(p, i) in parts" :key="i" :class="{ hit: p.match }">{{ p.text }}</component>
+  </span>
+  <span v-else>{{ text }}</span>
 </template>
 
 <style scoped>

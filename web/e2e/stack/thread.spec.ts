@@ -51,6 +51,30 @@ test.describe('conversations', () => {
     await expect(page.getByRole('searchbox', { name: 'Search mail' })).toHaveValue(`thread:${thread}`)
   })
 
+  test('results can be shown as one row for each conversation, with how many of its messages match', async ({ page }) => {
+    const { thread, count } = await conversation(page)
+    const box = page.getByRole('searchbox', { name: 'Search mail' })
+    await box.fill('in:any')
+    await box.press('Enter')
+    await expect(page.locator('.count')).toContainText(/\d+ (results?|shown of)/)
+
+    await page.getByRole('group', { name: 'Show results as' }).getByRole('button', { name: 'Conversations' }).click()
+    await expect(page.locator('.count')).toContainText(/[\d,]+ conversations?, [\d,]+ messages?/)
+    await expect(page).toHaveURL(/[?&]g=thread/)
+    // A conversation of several messages is one row that says how many.
+    await box.fill(`thread:${thread}`)
+    await box.press('Enter')
+    await expect(page.locator('.count')).toContainText(/1 conversation, \d+ messages?/)
+    const row = page.getByRole('option').first()
+    await expect(row.locator('.grp')).toHaveText(String(count))
+
+    // Asking for the whole conversation lists its messages one by one again.
+    await row.click()
+    await page.getByRole('button', { name: 'Show the conversation' }).click()
+    await expect(page.getByRole('group', { name: 'Show results as' }).getByRole('button', { name: 'Messages' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('.count')).toContainText(`${count} result`)
+  })
+
   test('the query thread: needs a number, and says so where it went wrong', async ({ page }) => {
     await page.getByRole('searchbox', { name: 'Search mail' }).fill('thread:mails')
     await page.getByRole('searchbox', { name: 'Search mail' }).press('Enter')

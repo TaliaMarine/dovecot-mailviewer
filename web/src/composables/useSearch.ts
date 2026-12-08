@@ -9,6 +9,7 @@ type Api = ReturnType<typeof createApi>
 export type SearchHit = components['schemas']['SearchHit']
 export type Facets = components['schemas']['FacetsOutputBody']
 export type HistogramBucket = components['schemas']['HistogramBucket']
+export type QueryChip = components['schemas']['QueryChip']
 
 /** How many hits a search returns at most. The facets say how many there are in all. */
 export const HIT_LIMIT = 200
@@ -20,6 +21,9 @@ export function hiddenReason(h: Pick<SearchHit, 'ignored_by_hand' | 'ignored_by'
 }
 
 /** One search hit as a row of the message list. */
+/** What the rows of the results are. */
+export type SearchGroup = 'messages' | 'thread' | 'sender'
+
 export function hitRow(h: SearchHit): LiveRow {
   const from = h.from
   const hiddenBy = hiddenReason(h)
@@ -28,6 +32,7 @@ export function hitRow(h: SearchHit): LiveRow {
     fromName: from.name || from.address || '(unknown sender)',
     subject: h.subject || '(no subject)',
     snippet: h.snippet,
+    ...(h.group_count > 1 ? { groupCount: h.group_count } : {}),
     ...(h.subject_parts?.length ? { subjectParts: h.subject_parts } : {}),
     ...(h.snippet_parts?.length ? { snippetParts: h.snippet_parts } : {}),
     date: Date.parse(h.sent_at ?? '') || Date.parse(h.received_at) || 0,
@@ -51,10 +56,14 @@ export function useSearch(client: Api = defaultApi) {
   /** The query that was last run. Empty means no search: the folder view is showing. */
   const query = ref('')
   const active = computed(() => query.value.trim() !== '')
+  /** What a row of the results is: a message, a conversation or a sender. */
+  const group = ref<SearchGroup>('messages')
   const hits = shallowRef<LiveRow[]>([])
   const total = ref(0)
   const facets = ref<Facets | null>(null)
   const buckets = ref<HistogramBucket[]>([])
+  /** The clauses of the query that was run, each of which can be removed, negated or edited. */
+  const chips = ref<QueryChip[]>([])
   const loading = ref(false)
   /** The server's reason the query was refused, or what went wrong. */
   const error = ref<Problem | null>(null)
@@ -68,6 +77,7 @@ export function useSearch(client: Api = defaultApi) {
     total.value = 0
     facets.value = null
     buckets.value = []
+    chips.value = []
   }
 
   async function run(q: string): Promise<void> {
@@ -85,10 +95,19 @@ export function useSearch(client: Api = defaultApi) {
     let res: [Awaited<ReturnType<Api['GET']>>, Awaited<ReturnType<Api['GET']>>, Awaited<ReturnType<Api['GET']>>]
     try {
       res = await Promise.all([
-        client.GET('/search', { params: { query: { q: next, limit: HIT_LIMIT } } }),
+        client.GET('/search', { params: { query: { q: next, limit: HIT_LIMIT, ...(group.value === 'messages' ? {} : { group: group.value }) } } }),
         client.GET('/search/facets', { params: { query: { q: next } } }),
         client.GET('/search/histogram', { params: { query: { q: next } } }),
       ])
+      // The chips are a convenience: a search is not held up by them, and one that cannot be parsed fails on its own.
+      void client
+        .GET('/search/parse', { params: { query: { q: next } } })
+        .then((r) => {
+          if (t === token) chips.value = r.data?.chips ?? []
+        })
+        .catch(() => {
+          if (t === token) chips.value = []
+        })
     } catch {
       if (t !== token) return
       loading.value = false
@@ -121,6 +140,12 @@ export function useSearch(client: Api = defaultApi) {
     }
   }
 
+  /** Shows the results as messages, conversations or senders, and runs the search again to get them. */
+  function setGroup(g: SearchGroup): Promise<void> {
+    group.value = g
+    return query.value ? run(query.value) : Promise.resolve()
+  }
+
   /** Runs what the box says, or stops searching when it is empty. */
   function submit(): Promise<void> {
     return run(text.value)
@@ -151,7 +176,7 @@ export function useSearch(client: Api = defaultApi) {
   }
 
   return {
-    text, query, active, hits, total, facets, buckets, loading, error, indexing,
+    text, query, active, group, setGroup, chips, hits, total, facets, buckets, loading, error, indexing,
     run, submit, clear, toggleFolder, toggleAttachments, chooseTimelineMonth, resetFacets, refreshIndexing,
   }
 }

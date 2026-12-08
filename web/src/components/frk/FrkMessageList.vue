@@ -93,6 +93,7 @@ function when(ms: number): string {
 function label(m: T): string {
   const parts = [props.isRead(m) ? '' : 'unread', `from ${m.fromName}`, m.subject, longFmt.format(new Date(m.date))]
   if (hasAtt(m)) parts.push('has attachment')
+  if (m.groupCount) parts.push(`${m.groupCount} matching messages`)
   return parts.filter(Boolean).join(', ')
 }
 </script>
@@ -138,6 +139,7 @@ function label(m: T): string {
           <span class="from">{{ m.fromName }}</span>
           <span class="subj"><MarkedText :text="m.subject" :parts="m.subjectParts" /><span class="snip"> — <MarkedText :text="m.snippet" :parts="m.snippetParts" /></span></span>
         </template>
+        <span v-if="m.groupCount" class="grp tnum" :title="`${m.groupCount} matching messages`" aria-hidden="true">{{ m.groupCount }}</span>
         <svg v-if="hasAtt(m)" class="att" viewBox="0 0 24 24" role="img" aria-label="Has attachment"><path :d="mdiPaperclip" /></svg>
         <time class="when tnum" :datetime="new Date(m.date).toISOString()">{{ when(m.date) }}</time>
       </div>
@@ -237,6 +239,17 @@ function label(m: T): string {
 }
 .compact .from {
   width: 150px;
+}
+.grp {
+  flex: none;
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--frk-select);
+  color: var(--frk-registered);
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
 }
 .att {
   flex: none;

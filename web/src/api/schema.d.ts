@@ -486,6 +486,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/search/parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cut a query into its clauses
+         * @description Each clause of the query (a word, a phrase, a field term, an OR or a group) with where it is, and the query with it taken out or negated. A query that cannot be read is refused with the place it went wrong.
+         */
+        get: operations["search-parse"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/search/suggest": {
         parameters: {
             query?: never;
@@ -940,6 +960,15 @@ export interface components {
             /** @example Franking */
             name: string;
         };
+        ParseOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/ParseOutputBody.json
+             */
+            readonly $schema?: string;
+            chips: components["schemas"]["QueryChip"][];
+        };
         PreviewInputBody: {
             /**
              * Format: uri
@@ -976,6 +1005,32 @@ export interface components {
             /** Format: date-time */
             received_at: string;
             subject: string;
+        };
+        QueryChip: {
+            /** @description For a field term: the name before the colon. */
+            field?: string;
+            /** @description The query with this clause negated, or its minus taken off. Absent for an OR or a group. */
+            flipped?: string;
+            /**
+             * Format: int64
+             * @description Where the clause starts in the query, in UTF-16 code units (what a text input's selection counts).
+             */
+            from: number;
+            /** @enum {string} */
+            kind: "word" | "phrase" | "field" | "or" | "group";
+            /** @description The clause has a minus in front of it. */
+            negated?: boolean;
+            /** @description The clause as written. */
+            text: string;
+            /**
+             * Format: int64
+             * @description Where it ends.
+             */
+            to: number;
+            /** @description For a word, phrase or field term: its value, without quotes. */
+            value?: string;
+            /** @description The query with this clause taken out. */
+            without: string;
         };
         ReadLookupInputBody: {
             /**
@@ -1020,6 +1075,11 @@ export interface components {
             answered: boolean;
             flagged: boolean;
             from: components["schemas"]["SearchPerson"];
+            /**
+             * Format: int64
+             * @description With group: how many messages of the conversation or sender match. Otherwise 1.
+             */
+            group_count: number;
             has_attachments: boolean;
             /**
              * Format: int64
@@ -2392,6 +2452,8 @@ export interface operations {
                 q: string;
                 /** @description How many messages to return at most. */
                 limit?: number;
+                /** @description Return one message for each conversation or each sender: the best match, with how many of its group match. Without it, every matching message is returned. */
+                group?: "thread" | "sender";
             };
             header?: never;
             path?: never;
@@ -2470,6 +2532,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HistogramOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "search-parse": {
+        parameters: {
+            query?: {
+                /** @description The query to cut into clauses. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParseOutputBody"];
                 };
             };
             /** @description Error */

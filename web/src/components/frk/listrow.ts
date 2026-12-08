@@ -16,6 +16,8 @@ export interface ListRow {
   /** The subject and the snippet cut at the words searched for, when a search found some in them. */
   subjectParts?: readonly TextPart[]
   snippetParts?: readonly TextPart[]
+  /** For a row that stands for a conversation or a sender: how many of its messages match. */
+  groupCount?: number
   /** epoch milliseconds */
   date: number
   /** true if there is an attachment; the sample messages carry an `attachments` array instead */

@@ -28,12 +28,13 @@ type fakeSearch struct {
 	gotUser     int64
 	gotQuery    string
 	gotLimit    int
+	gotGroup    search.Group
 	callCount   int
 }
 
-func (f *fakeSearch) Search(_ context.Context, u int64, q string, limit int) ([]search.Hit, error) {
+func (f *fakeSearch) SearchBy(_ context.Context, u int64, q string, limit int, group search.Group) ([]search.Hit, error) {
 	f.callCount++
-	f.gotUser, f.gotQuery, f.gotLimit = u, q, limit
+	f.gotUser, f.gotQuery, f.gotLimit, f.gotGroup = u, q, limit, group
 	return f.hits, f.err
 }
 
@@ -191,5 +192,16 @@ func TestSuggestionsComeWithTheirLabelsAndCounts(t *testing.T) {
 	}
 	if w := searchServe(t, f, false, "/search/suggest?field=from&prefix=a"); w.Code != http.StatusUnauthorized {
 		t.Errorf("signed out: %d", w.Code)
+	}
+}
+
+func TestSearchPassesTheGroupingOn(t *testing.T) {
+	f := &fakeSearch{hits: []search.Hit{{ID: 1, Subject: "Re: plan", GroupCount: 4, Mailbox: "INBOX", UID: 1}}}
+	w := searchServe(t, f, true, url.Values{"q": {"plan"}, "group": {"thread"}}.Encode())
+	if w.Code != 200 || f.gotGroup != search.GroupThread || !strings.Contains(w.Body.String(), `"group_count":4`) {
+		t.Fatalf("%d group %q: %s", w.Code, f.gotGroup, w.Body)
+	}
+	if w := searchServe(t, f, true, url.Values{"q": {"plan"}, "group": {"nonsense"}}.Encode()); w.Code != 422 {
+		t.Fatalf("an unknown grouping must be refused: %d", w.Code)
 	}
 }

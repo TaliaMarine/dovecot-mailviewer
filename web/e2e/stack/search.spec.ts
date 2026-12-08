@@ -103,6 +103,27 @@ test.describe('searching the index', () => {
     await expect(page.locator('.count')).toContainText(/[1-9]\d* results?/)
   })
 
+  test('the clauses of the query are chips that can be removed, left out and edited', async ({ page }) => {
+    await search(page, 'subject:"Hostile HTML" in:INBOX')
+    const chips = page.getByRole('list', { name: 'Search terms' })
+    await expect(chips.getByRole('listitem')).toHaveCount(2)
+
+    // Leaving a clause out writes a minus in front of it; the box shows the query that ran.
+    await chips.getByRole('button', { name: 'Leave out in:INBOX' }).click()
+    await expect(page.getByRole('searchbox', { name: 'Search mail' })).toHaveValue('subject:"Hostile HTML" -in:INBOX')
+    await expect(chips.getByRole('button', { name: 'Include -in:INBOX again' })).toBeVisible()
+
+    // Removing one takes it out of the query and runs it again.
+    await chips.getByRole('button', { name: 'Remove -in:INBOX' }).click()
+    await expect(page.getByRole('searchbox', { name: 'Search mail' })).toHaveValue('subject:"Hostile HTML"')
+    await expect(chips.getByRole('listitem')).toHaveCount(1)
+
+    // Editing selects the clause in the box.
+    await chips.getByRole('button', { name: /^Edit subject/ }).click()
+    const selected = await page.getByRole('searchbox', { name: 'Search mail' }).evaluate((el: HTMLInputElement) => el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0))
+    expect(selected).toBe('subject:"Hostile HTML"')
+  })
+
   test('a query the server cannot answer says why, where it went wrong', async ({ page }) => {
     await search(page, 'budget tag:work')
     const alert = page.getByRole('alert')
