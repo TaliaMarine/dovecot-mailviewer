@@ -36,7 +36,7 @@ The cluster of the homelab has a shared PostgreSQL, but Franking makes a databas
 3. **The state repository.** Copy `deploy/argocd/franking/` to `applications/franking/`, put the published version in
    `kustomization.yaml` and the client id in `values.yaml`, commit and push. The application appears in a few minutes and
    syncs by itself. The database cluster takes a minute or two to come up; the pods wait for its Secret.
-4. **Connect the mailbox.** Sign in at https://franking.tusca.be and give the mailbox (`guy.renard@tusca.be`) on the page
+4. **Connect the mailbox.** Sign in at https://franking.tusca.be and give the mailbox on the page
    that asks. The password is typed there and stored encrypted; it is in no file of any repository. The worker then reads
    every folder, then the text of every message, then the attachments, then OCRs what is left. `GET /api/v1/sync` says how
    far it is.
