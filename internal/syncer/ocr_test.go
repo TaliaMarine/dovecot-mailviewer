@@ -2,13 +2,16 @@ package syncer
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/extract"
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/seed"
 )
 
 // ocrFixture is a fixture whose syncer has OCR, or skips the test when the tools are not installed.
@@ -131,5 +134,57 @@ func TestAPictureOCRFindsNothingInIsMarked(t *testing.T) {
 	}
 	if n := f.note("logo.png"); n != extract.NoteOCRNothing {
 		t.Fatalf("%q", n)
+	}
+}
+
+// The same through a real Dovecot: a message with a picture is put in bob's INBOX, indexed, read by the OCR job over IMAP,
+// and found by its amount. The message is removed afterwards.
+func TestOCROverARealMailServer(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs the dev stack")
+	}
+	for _, tool := range []string{"tesseract", "pdftoppm"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s is not installed", tool)
+		}
+	}
+	sy, f, _ := realFixture(t, "bob")
+	sy.cfg.OCR = extract.NewOCR("", "")
+	ctx := context.Background()
+	cfg := seed.Config{Addr: "localhost:1993", CAFile: filepath.Join(repoRootForTest(t), "deploy/dev/certs/tls.crt")}
+	login, pw := "bob@franking.test", devPassword(t, "bob")
+
+	n := time.Now().UnixNano()
+	subject := fmt.Sprintf("scan over imap %d", n)
+	amount := fmt.Sprintf("%d.75", 3000+n%6000)
+	raw := rawWithAttachments(fmt.Sprintf("%d@ocr.example.test", n), subject, "scanned receipt attached",
+		att{"receipt.png", "image/png", pictureOf(t, "Receipt total "+amount+" EUR")})
+	uid, err := seed.Append(ctx, cfg, login, pw, "INBOX", []byte(raw), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := seed.Remove(context.Background(), cfg, login, pw, "INBOX", uid); err != nil {
+			t.Errorf("removing the test message: %v", err)
+		}
+	}()
+
+	if _, err := sy.Discover(ctx, f.uid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sy.SyncMailbox(ctx, f.uid, "INBOX"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.count("select count(*) from attachments where filename = 'receipt.png' and text_note = $1", extract.NoteNeedsOCR); got != 1 {
+		t.Fatalf("the picture must wait for OCR: %d", got)
+	}
+	start := time.Now()
+	done, err := sy.OCR(ctx, f.uid)
+	if err != nil || done < 1 {
+		t.Fatalf("OCR read %d, %v", done, err)
+	}
+	t.Logf("OCR read %d attachment(s) over IMAP in %s", done, time.Since(start).Round(time.Millisecond))
+	if got := f.shown(amount); !slices.Equal(got, []string{subject}) {
+		t.Fatalf("the amount %s: %v", amount, got)
 	}
 }
