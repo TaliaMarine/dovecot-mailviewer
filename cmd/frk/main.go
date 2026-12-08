@@ -50,6 +50,7 @@ commands:
   openapi        write the OpenAPI document (YAML) to stdout
   keys           generate, status, rotate and verify master keys (frk keys help)
   seed           fill the dev Dovecot with a synthetic mailbox (see -h)
+  eval           measure search quality against your own questions (frk eval help)
   healthcheck    exit 0 if the local server answers (for the container HEALTHCHECK)
   version        print the version
 `
@@ -113,6 +114,8 @@ func run(args []string) error {
 		return runKeys(args[1:])
 	case "seed":
 		return runSeed(args[1:])
+	case "eval":
+		return runEval(args[1:])
 	case "serve":
 		return serve()
 	case "healthcheck":

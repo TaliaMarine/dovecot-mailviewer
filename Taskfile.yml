@@ -130,6 +130,16 @@ tasks:
     cmds:
       - python3 -I deploy/dev/check.py
 
+  eval:search:
+    desc: Run the search quality gate (05 §8) on testdata/eval/search/questions.yaml. Pass -- -user <email>.
+    cmds:
+      - go run ./cmd/frk eval search {{.CLI_ARGS}}
+
+  eval:list:
+    desc: List the first results of a search with their stable keys. Pass -- -user <email> -query "...".
+    cmds:
+      - go run ./cmd/frk eval list {{.CLI_ARGS}}
+
   seed:
     desc: Load the synthetic mailboxes into Dovecot (alice 10,000, bob 300), then verify them
     deps: ["dev:up"]

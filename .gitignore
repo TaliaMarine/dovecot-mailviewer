@@ -11,3 +11,7 @@
 .env
 .env.*
 __pycache__/
+
+# Search quality questions are private (testdata/eval/search/README.md).
+/testdata/eval/search/questions.yaml
+/testdata/eval/search/results.txt

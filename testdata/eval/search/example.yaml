@@ -1,0 +1,16 @@
+# The format of questions.yaml, with made-up messages. Copy it to questions.yaml and write your own.
+questions:
+  - id: ghent-invoice
+    question: "the Ghent invoice from March"
+    query: "ghent invoice after:2025-03-01 before:2025-04-01"
+    filters: true
+    expect:
+      - "mid:5f2c1e@billing.example.test"
+  - id: delivery-dates
+    question: "what did the supplier agree on delivery dates"
+    query: "supplier delivery dates"
+    filters: false
+    expect:
+      - "mid:a91b77@supplier.example.test"
+      - "mid:a91b92@supplier.example.test"
+    note: "either reply of the thread is a good answer"

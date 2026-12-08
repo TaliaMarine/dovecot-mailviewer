@@ -147,3 +147,9 @@ attachments are not kept (decisions OCR-1 to OCR-4).
 - `GET /search?group=thread` and `group=sender` return one row for each conversation or sender, with `group_count`.
 - `GET /search/parse?q=…` cuts a query into clauses (words, phrases, field terms, ORs, groups) with where each is and the
   query without it or negated. A query that cannot be read is refused with its place, as the search is.
+
+## Measuring search quality
+
+`task eval:search -- -user you@example.com` runs the questions in `testdata/eval/search/questions.yaml` (see the README
+there) and says whether the gate of docs/spec/05 §8 is passed; `task eval:list -- -user … -query "…"` lists a search's
+results with their stable keys. Both read the database named by the usual settings, so run them where the app runs.
