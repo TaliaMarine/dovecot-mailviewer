@@ -149,9 +149,10 @@ func compile(q query.Query, now time.Time, limit int, sc scope, group Group) (Pl
 	prefer := c.arg(preferredFolder(q.Root))
 	rank := "0::real"
 	if len(c.words) > 0 {
-		joined := c.arg(strings.Join(c.words, " "))
-		rank = fmt.Sprintf("greatest(ts_rank_cd(c.tsv, websearch_to_tsquery('english', %s)), "+
-			"ts_rank_cd(c.tsv_exact, websearch_to_tsquery('simple', unaccent(%s))))::real", joined, joined)
+		joined := "frk_fold(" + c.arg(strings.Join(c.words, " ")) + ")"
+		rank = fmt.Sprintf("greatest(ts_rank_cd(c.tsv, websearch_to_tsquery('english', %[1]s)), "+
+			"ts_rank_cd(c.tsv_nl, websearch_to_tsquery('dutch', %[1]s)), ts_rank_cd(c.tsv_fr, websearch_to_tsquery('french', %[1]s)), "+
+			"ts_rank_cd(c.tsv_exact, websearch_to_tsquery('simple', unaccent(%[1]s))))::real", joined)
 	}
 	if key := group.key(); key != "" {
 		// The winner of each group is picked among the matching messages first, and only the winners are given a folder
@@ -427,8 +428,10 @@ func (c *compiler) text(n *query.Text) (string, error) {
 	if c.negated == 0 && c.quiet == 0 {
 		c.words = append(c.words, value)
 	}
-	a := c.arg(value)
-	return fmt.Sprintf("(c.tsv @@ websearch_to_tsquery('english', %s) or c.tsv_exact @@ websearch_to_tsquery('simple', unaccent(%s)))", a, a), nil
+	a := "frk_fold(" + c.arg(value) + ")"
+	// A word matches in any of the stemmers (English, Dutch, French), or exactly with its accents folded.
+	return fmt.Sprintf("(c.tsv @@ websearch_to_tsquery('english', %[1]s) or c.tsv_nl @@ websearch_to_tsquery('dutch', %[1]s) or "+
+		"c.tsv_fr @@ websearch_to_tsquery('french', %[1]s) or c.tsv_exact @@ websearch_to_tsquery('simple', unaccent(%[1]s)))", a), nil
 }
 
 func (c *compiler) field(n *query.Field) (string, error) {

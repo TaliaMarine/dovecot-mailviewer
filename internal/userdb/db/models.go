@@ -56,6 +56,8 @@ type Content struct {
 	ThreadID        *int64
 	AttachmentText  *string
 	AttachmentsRead bool
+	TsvNl           interface{}
+	TsvFr           interface{}
 }
 
 type IgnoreRule struct {

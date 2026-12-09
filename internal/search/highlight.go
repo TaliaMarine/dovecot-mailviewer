@@ -33,54 +33,77 @@ var spaces = regexp.MustCompile(`\s+`)
 // highlightOptions: a few words around each match, two fragments at most.
 const highlightOptions = "StartSel=\x01, StopSel=\x02, MaxFragments=2, MaxWords=32, MinWords=14, ShortWord=2, FragmentDelimiter= … "
 
+// highlightConfigs are the stemmers a message may have matched in, tried in order: the words of a Dutch subject are not marked
+// by the English stemmer. A hit takes the first one that marks something.
+var highlightConfigs = []string{"english", "dutch", "french"}
+
 // highlight fills the Parts of the hits. words is what planning found to rank by; with none there is nothing to mark.
-// A hit with no match found in its text (the match was in the people, in the attachment's name, or beyond the part
+// A hit with no marked word in its text (the match was in the people, in the attachment's name, or beyond the part
 // looked through) keeps the snippet it has.
 func highlight(ctx context.Context, pool *pgxpool.Pool, hits []Hit, words []string) error {
 	if len(words) == 0 || len(hits) == 0 {
 		return nil
 	}
-	ids := make([]int64, len(hits))
-	for i, h := range hits {
-		ids[i] = h.ID
-	}
-	rows, err := pool.Query(ctx, `
-select c.id,
-  ts_headline('english', translate(c.subject, E'\x01\x02', ''), q.query, 'StartSel=' || chr(1) || ', StopSel=' || chr(2) || ', HighlightAll=true'),
-  ts_headline('english', translate(left(coalesce(c.body_text, '') || E'\n' || coalesce(c.attachment_text, ''), $3), E'\x01\x02', ''), q.query, $4)
-from contents c, (select websearch_to_tsquery('english', $2) as query) q
-where c.id = any($1::bigint[])`, ids, strings.Join(words, " "), highlightChars, highlightOptions)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	type pair struct{ subject, text string }
-	got := make(map[int64]pair, len(hits))
-	for rows.Next() {
-		var id int64
-		var p pair
-		if err := rows.Scan(&id, &p.subject, &p.text); err != nil {
+	query := strings.Join(words, " ")
+	for _, config := range highlightConfigs {
+		var ids []int64
+		for _, h := range hits {
+			if len(h.SubjectParts) == 0 || len(h.SnippetParts) == 0 {
+				ids = append(ids, h.ID)
+			}
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		got, err := headlines(ctx, pool, ids, config, query)
+		if err != nil {
 			return err
 		}
-		got[id] = p
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for i := range hits {
-		p, ok := got[hits[i].ID]
-		if !ok {
-			continue
-		}
-		if parts, found := partsOf(p.subject); found {
-			hits[i].SubjectParts = parts
-		}
-		if parts, found := partsOf(p.text); found {
-			hits[i].SnippetParts = parts
-			hits[i].Snippet = plain(parts)
+		for i := range hits {
+			p, ok := got[hits[i].ID]
+			if !ok {
+				continue
+			}
+			if len(hits[i].SubjectParts) == 0 {
+				if parts, found := partsOf(p.subject); found {
+					hits[i].SubjectParts = parts
+				}
+			}
+			if len(hits[i].SnippetParts) == 0 {
+				if parts, found := partsOf(p.text); found {
+					hits[i].SnippetParts = parts
+					hits[i].Snippet = plain(parts)
+				}
+			}
 		}
 	}
 	return nil
+}
+
+type headline struct{ subject, text string }
+
+// headlines marks the words of the query in the subject and in the text of each message, with one stemmer.
+func headlines(ctx context.Context, pool *pgxpool.Pool, ids []int64, config, query string) (map[int64]headline, error) {
+	rows, err := pool.Query(ctx, `
+select c.id,
+  ts_headline($5::text::regconfig, translate(frk_fold(c.subject), E'\x01\x02', ''), q.query, 'StartSel=' || chr(1) || ', StopSel=' || chr(2) || ', HighlightAll=true'),
+  ts_headline($5::text::regconfig, translate(left(frk_fold(coalesce(c.body_text, '') || E'\n' || coalesce(c.attachment_text, '')), $3), E'\x01\x02', ''), q.query, $4)
+from contents c, (select websearch_to_tsquery($5::text::regconfig, frk_fold($2)) as query) q
+where c.id = any($1::bigint[])`, ids, query, highlightChars, highlightOptions, config)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	got := make(map[int64]headline, len(ids))
+	for rows.Next() {
+		var id int64
+		var h headline
+		if err := rows.Scan(&id, &h.subject, &h.text); err != nil {
+			return nil, err
+		}
+		got[id] = h
+	}
+	return got, rows.Err()
 }
 
 // partsOf splits a headline at the marks. It reports whether any word was marked: a headline with none is only the start
