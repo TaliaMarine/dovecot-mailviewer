@@ -183,7 +183,7 @@ func runKeysReset(args []string, out io.Writer) error {
 		return nil
 	}
 	users, err := userdb.NewManager(pool, kr, userdb.Config{
-		ControlURL: cfg.DatabaseURL, Prefix: cfg.UserDBPrefix, MaxConns: 2, RevokeSharedDatabases: cfg.UserDBRevokeShared,
+		ControlURL: cfg.DatabaseURL, Prefix: cfg.UserDBPrefix, MaxConns: 2, RevokeSharedDatabases: cfg.UserDBRevokeShared, Template: cfg.UserDBTemplate,
 	})
 	if err != nil {
 		return err

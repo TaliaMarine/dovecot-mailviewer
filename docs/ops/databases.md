@@ -18,14 +18,25 @@ credentials or of a restored dump ends in an error and never in somebody reading
 The account in `FRK_DATABASE_URL` makes the roles and databases and the extensions in them, so it needs `CREATEROLE`,
 `CREATEDB` and the right to create the extensions in `deploy`'s list (`pg_trgm`, `unaccent`, `btree_gin`, `citext`,
 `pgcrypto`, `vector`, `ltree`). In development that is the `postgres` superuser. On CloudNativePG, give the application
-user those rights (`CREATEDB`, `CREATEROLE`) and install the extensions as the superuser once, or allow the trusted
-ones. Everything else the app does in a user's database is done as that user's own role.
+user those rights (`CREATEDB`, `CREATEROLE`). Everything else the app does in a user's database is done as that user's own role.
+
+An account that is not a superuser works, with two requirements that PostgreSQL 16 and later enforce:
+
+- **The extensions.** `vector` is not a "trusted" extension, so only a superuser can create it. Make the extensions once, as
+  the superuser, in a template database (`template1` is the usual one; the chart of this repository does it at bootstrap)
+  and set `FRK_USERDB_TEMPLATE=template1`: each person's database is then copied from it with the extensions in place. The
+  default, `template0`, is right for a superuser account.
+- **Roles.** The account makes each person's role, so it administers it. Before it makes the database it grants itself that
+  role with `SET` and `INHERIT` (it needs `SET` to create a database owned by the role, and `INHERIT` to connect to a
+  database nobody else may connect to). It never re-states `REPLICATION` or `BYPASSRLS` in an `ALTER ROLE`, which such an
+  account may not do; it checks instead that a role has none of the privileges it must not have, and refuses one that does.
 
 ## Settings
 
 | Variable | Default | |
 |---|---|---|
 | `FRK_USERDB_PREFIX` | `frk_u` | Starts every database and role name (`frk_u12`). Several installations can share a server by using different prefixes. A database keeps the name it was made with if the prefix is changed later. |
+| `FRK_USERDB_TEMPLATE` | `template0` | The database each person's database is copied from. Use a template that already has the extensions (such as `template1`) when the account is not a superuser. |
 | `FRK_USERDB_MAX_CONNS` | `6` | Connections one user's pool may open. |
 | `FRK_USERDB_REVOKE_SHARED` | `false` | Also stop every role from connecting to the server's shared `postgres` and `template1` databases. Only for a server that is Franking's alone: other applications may rely on that right. |
 

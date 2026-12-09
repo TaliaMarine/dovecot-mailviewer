@@ -82,6 +82,9 @@ type Config struct {
 	UserDBPrefix       string `koanf:"userdb_prefix"`
 	UserDBRevokeShared bool   `koanf:"userdb_revoke_shared"`
 	UserDBMaxConns     int    `koanf:"userdb_max_conns"`
+	// UserDBTemplate is the database each person's database is copied from. template0 is right for a superuser account;
+	// an account that is not one needs a template that already has the extensions (template1 on CloudNativePG).
+	UserDBTemplate string `koanf:"userdb_template"`
 
 	// AutoMigrate applies pending migrations when `serve` starts (03 §6). Turn it off to run
 	// `frk migrate` as a separate step, for example as a Kubernetes job.
@@ -120,9 +123,10 @@ var defaults = map[string]any{
 	"session_absolute_timeout": "168h",
 	"groups_recheck":           "15m",
 
-	"watch_folder": "INBOX",
-	"ocr":          "auto",
-	"ocr_lang":     "eng",
+	"watch_folder":    "INBOX",
+	"ocr":             "auto",
+	"ocr_lang":        "eng",
+	"userdb_template": "template0",
 
 	"auth_rate_limit_rps":   0.5,
 	"auth_rate_limit_burst": 10,

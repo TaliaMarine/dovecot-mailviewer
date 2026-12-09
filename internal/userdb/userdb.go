@@ -54,7 +54,11 @@ type Config struct {
 	// server that is only Franking's, turn it on; production should also give each role only its own database in
 	// pg_hba.conf (docs/ops/databases.md).
 	RevokeSharedDatabases bool
-	Log                   *slog.Logger
+	// Template is the database new ones are copied from. Default "template0". An account that is not a superuser cannot
+	// create an extension that is not "trusted" (pgvector is one), so a server like that needs a template that has the
+	// extensions already (template1 on CloudNativePG, where the superuser makes them at bootstrap).
+	Template string
+	Log      *slog.Logger
 }
 
 // Errors.
@@ -281,19 +285,61 @@ func (m *Manager) ensureRole(ctx context.Context, c *pgx.Conn, role, password st
 	if err := c.QueryRow(ctx, "select exists (select 1 from pg_roles where rolname = $1)", role).Scan(&exists); err != nil {
 		return fmt.Errorf("userdb: %w", err)
 	}
-	verb := "CREATE"
-	if exists {
-		verb = "ALTER" // the stored password is the truth, whatever the role was left with
-	}
 	// The server quotes the identifier and the password itself, so neither can break out of the statement.
 	var stmt string
-	err := c.QueryRow(ctx, `select format('%s ROLE %I LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 24', $1::text, $2::text, $3::text)`,
-		verb, role, password).Scan(&stmt)
-	if err != nil {
-		return fmt.Errorf("userdb: %w", err)
+	verb := "CREATE"
+	if !exists {
+		err := c.QueryRow(ctx, `select format('CREATE ROLE %I LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 24', $1::text, $2::text)`,
+			role, password).Scan(&stmt)
+		if err != nil {
+			return fmt.Errorf("userdb: %w", err)
+		}
+	} else {
+		verb = "ALTER"
+		// The stored password is the truth, whatever the role was left with. Since PostgreSQL 16 an account that has CREATEROLE
+		// but is not a superuser may not even name REPLICATION or BYPASSRLS in an ALTER, so the privileges are not re-stated:
+		// they are checked instead, and a role that has any is refused rather than trusted.
+		var super, createdb, createrole, replication, bypass bool
+		if err := c.QueryRow(ctx, `select rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls from pg_roles where rolname = $1`, role).
+			Scan(&super, &createdb, &createrole, &replication, &bypass); err != nil {
+			return fmt.Errorf("userdb: %w", err)
+		}
+		if super || createdb || createrole || replication || bypass {
+			return fmt.Errorf("userdb: the role %s has privileges it must not have (superuser, createdb, createrole, replication or bypassrls); remove them or drop the role", role)
+		}
+		if err := c.QueryRow(ctx, `select format('ALTER ROLE %I LOGIN PASSWORD %L CONNECTION LIMIT 24', $1::text, $2::text)`, role, password).Scan(&stmt); err != nil {
+			return fmt.Errorf("userdb: %w", err)
+		}
 	}
 	if _, err := c.Exec(ctx, stmt); err != nil {
 		return fmt.Errorf("userdb: %s role: %w", verb, err)
+	}
+	return m.ensureMembership(ctx, c, role)
+}
+
+// ensureMembership lets the account that makes the databases act as the owner of each one. A superuser needs nothing. Any
+// other account needs, since PostgreSQL 16, to be able to SET ROLE to the owner to create a database for it, and to inherit
+// the owner's rights to connect to a database nobody else may connect to and to harden it. It may do that because it made
+// the role and so administers it. It holds the passwords of these roles in any case: nothing is gained that it did not have.
+func (m *Manager) ensureMembership(ctx context.Context, c *pgx.Conn, role string) error {
+	var super bool
+	var version int
+	if err := c.QueryRow(ctx, `select (select rolsuper from pg_roles where rolname = current_user), current_setting('server_version_num')::int`).Scan(&super, &version); err != nil {
+		return fmt.Errorf("userdb: %w", err)
+	}
+	if super {
+		return nil
+	}
+	grant := "GRANT %I TO CURRENT_USER"
+	if version >= 160000 {
+		grant = "GRANT %I TO CURRENT_USER WITH INHERIT TRUE, SET TRUE"
+	}
+	var stmt string
+	if err := c.QueryRow(ctx, `select format($1::text, $2::text)`, grant, role).Scan(&stmt); err != nil {
+		return fmt.Errorf("userdb: %w", err)
+	}
+	if _, err := c.Exec(ctx, stmt); err != nil {
+		return fmt.Errorf("userdb: granting the owner role to the account that makes the databases: %w", err)
 	}
 	return nil
 }
@@ -304,7 +350,11 @@ func (m *Manager) ensureDatabase(ctx context.Context, c *pgx.Conn, dbName, role 
 		return fmt.Errorf("userdb: %w", err)
 	}
 	if !exists {
-		stmt := fmt.Sprintf("CREATE DATABASE %s OWNER %s TEMPLATE template0 ENCODING 'UTF8'", ident(dbName), ident(role))
+		template := m.cfg.Template
+		if template == "" {
+			template = "template0"
+		}
+		stmt := fmt.Sprintf("CREATE DATABASE %s OWNER %s TEMPLATE %s ENCODING 'UTF8'", ident(dbName), ident(role), ident(template))
 		if _, err := c.Exec(ctx, stmt); err != nil {
 			return fmt.Errorf("userdb: create database: %w", err)
 		}

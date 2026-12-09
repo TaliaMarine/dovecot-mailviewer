@@ -32,6 +32,9 @@ app.kubernetes.io/component: {{ .component }}
 - {name: FRK_LOG_LEVEL, value: {{ .Values.sync.logLevel | quote }}}
 - {name: FRK_BASE_URL, value: {{ required "publicURL is required" .Values.publicURL | quote }}}
 - {name: FRK_DATABASE_URL_FILE, value: /run/secrets/db/uri}
+{{- with .Values.postgres.userTemplate }}
+- {name: FRK_USERDB_TEMPLATE, value: {{ . | quote }}}
+{{- end }}
 - {name: FRK_MASTER_KEY_FILE, value: /run/secrets/master/master.key}
 - {name: FRK_IMAP_ADDR, value: {{ required "imap.addr is required" .Values.imap.addr | quote }}}
 {{- if .Values.imap.caSecret }}

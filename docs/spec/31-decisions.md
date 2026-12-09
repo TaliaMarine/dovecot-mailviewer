@@ -313,6 +313,7 @@ Not measured: 5,000,000 messages (decided to skip for now), and the phrase query
 | DEPLOY-5 | The search quality gate runs in the worker pod (`kubectl exec … /frk eval search`), with the questions copied to its scratch directory. | The archive's database is in the cluster, and the master key stays there. |
 
 | KEYS-RESET-1 | `frk keys reset -user U [-yes] [-force]` is the way back when the master key is lost: it drops the person's own database and role, deletes their sessions and stored secrets, and writes an audit row; the next sign-in makes a new data key. It refuses while the current key still opens the person's data key, says what it would do without `-yes`, and is safe to run again. | Losing the key stops sign-in at "unwrap data key", so "just reset it" needs a command, not hand-written SQL. The price is the person's own data in Franking, not the mail, which the server holds. |
+| DEPLOY-6 | The account that makes the people's databases may be a plain `CREATEDB CREATEROLE` account, as on a managed PostgreSQL: it grants itself `SET` and `INHERIT` on each role it makes, never re-states privileges in `ALTER ROLE`, checks the role has none it must not have, and copies new databases from `FRK_USERDB_TEMPLATE`, where the superuser has already made the extensions. | The first deployment failed on exactly these three PostgreSQL 16 rules, which a development superuser hides. A test now runs the whole life of a person's database as such an account. |
 
 ## What P2 leaves out on purpose
 
