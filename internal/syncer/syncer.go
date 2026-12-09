@@ -285,6 +285,7 @@ func (s *Syncer) pass(ctx context.Context, pool *pgxpool.Pool, q *udb.Queries, m
 			return res, err
 		}
 		res.Added += len(metas)
+		s.progress("indexing", mb.Name, res.Added, len(fresh))
 		if err := q.SetMailboxProgress(ctx, udb.SetMailboxProgressParams{ID: mb.ID, Pending: int32(len(fresh) - i - len(batch))}); err != nil {
 			return res, err
 		}
@@ -341,7 +342,7 @@ func (s *Syncer) pass(ctx context.Context, pool *pgxpool.Pool, q *udb.Queries, m
 	}
 
 	// The text of the messages that have none yet, after their metadata (the second pass of 04 §3).
-	read, err := s.textPass(ctx, pool, q, mb.ID, validity, src)
+	read, err := s.textPass(ctx, pool, q, mb, validity, src)
 	res.Read = read
 	if err != nil {
 		return res, err
@@ -480,4 +481,15 @@ func (s *Syncer) Status(ctx context.Context, userID int64) ([]MailboxStatus, err
 		out = append(out, m)
 	}
 	return out, nil
+}
+
+// progress says, at Info, how far a long pass has got, so that a folder of thousands of messages is not silent until it ends.
+// It speaks about once for every 1,000 messages and at the end, never for each batch of a short pass.
+func (s *Syncer) progress(stage, mailbox string, done, total int) {
+	if total < 1000 {
+		return
+	}
+	if done == total || done/1000 != (done-s.cfg.BatchSize)/1000 {
+		s.cfg.Log.Info("pass progress", "stage", stage, "mailbox", mailbox, "done", done, "of", total)
+	}
 }

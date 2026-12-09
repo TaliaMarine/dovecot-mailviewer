@@ -137,7 +137,7 @@ func (w *mailboxWorker) Work(ctx context.Context, job *river.Job[MailboxArgs]) e
 		}
 		if res != (Result{}) {
 			w.log.InfoContext(ctx, "mailbox synced", "user", job.Args.UserID, "mailbox", job.Args.Mailbox,
-				"added", res.Added, "expunged", res.Expunged, "flags", res.FlagsChanged, "reset", res.Reset)
+				"added", res.Added, "read", res.Read, "expunged", res.Expunged, "flags", res.FlagsChanged, "reset", res.Reset)
 		}
 		return nil
 	case errors.Is(err, ErrBusy):

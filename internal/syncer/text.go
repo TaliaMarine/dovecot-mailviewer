@@ -28,7 +28,8 @@ const MaxTextRaw = 10 << 20
 const textBudget = 8 << 20
 
 // textPass reads the text of the messages of one folder that have none yet. It returns how many it read.
-func (s *Syncer) textPass(ctx context.Context, pool *pgxpool.Pool, q *udb.Queries, mailboxID, validity int64, src Source) (int, error) {
+func (s *Syncer) textPass(ctx context.Context, pool *pgxpool.Pool, q *udb.Queries, mb udb.Mailbox, validity int64, src Source) (int, error) {
+	mailboxID := mb.ID
 	rows, err := q.TextCandidates(ctx, udb.TextCandidatesParams{MailboxID: mailboxID, Uidvalidity: validity})
 	if err != nil {
 		return 0, err
@@ -49,6 +50,7 @@ func (s *Syncer) textPass(ctx context.Context, pool *pgxpool.Pool, q *udb.Querie
 			return err
 		}
 		read += n
+		s.progress("reading text", mb.Name, read, len(rows))
 		if s.cfg.afterText != nil {
 			s.cfg.afterText(read)
 		}

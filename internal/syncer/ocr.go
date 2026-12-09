@@ -143,6 +143,9 @@ func (s *Syncer) OCR(ctx context.Context, userID int64) (done int, err error) {
 					}
 					n, err := s.ocrMessage(ctx, pool, t.contentID, b.Raw)
 					done += n
+					if n > 0 && done/50 != (done-n)/50 {
+						s.cfg.Log.Info("OCR progress", "user", userID, "attachments", done)
+					}
 					if err != nil {
 						return err
 					}
