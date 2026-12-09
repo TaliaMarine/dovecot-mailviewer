@@ -61,3 +61,28 @@ func TestAHitIsMarkedInTheLanguageThatMatched(t *testing.T) {
 		t.Fatalf("%+v", hits)
 	}
 }
+
+// A word of five letters or more also matches the longer words that begin with it, where no stemmer joins them: Dutch Snowball
+// reads "plaats" as `plat` and "plaatsen" as `plaats`. Those matches follow the ones the stemmers find.
+func TestAWordAlsoMatchesWordsThatBeginWithIt(t *testing.T) {
+	f := newFixture(t, 10)
+	f.srv.add("INBOX", "p1@example.test", "Plaatsen van een deurpomp")
+	f.srv.add("INBOX", "p2@example.test", "Plaats van afspraak")
+	f.srv.add("INBOX", "p3@example.test", "Signature of the manager")
+	f.srv.add("INBOX", "p4@example.test", "Reference 44710")
+	f.sync("INBOX")
+
+	got := f.shown("plaats")
+	if len(got) != 2 || got[0] != "Plaats van afspraak" || got[1] != "Plaatsen van een deurpomp" {
+		t.Errorf("the exact word first, the longer word after it: %v", got)
+	}
+	if got := f.shown("plaats deurpomp"); !slices.Equal(got, []string{"Plaatsen van een deurpomp"}) {
+		t.Errorf("a longer form with a second word: %v", got)
+	}
+	if got := f.shown("sign"); len(got) != 0 {
+		t.Errorf("a word of four letters is not a beginning: %v", got)
+	}
+	if got := f.shown("4471"); len(got) != 0 {
+		t.Errorf("a number is not a beginning of a longer number: %v", got)
+	}
+}

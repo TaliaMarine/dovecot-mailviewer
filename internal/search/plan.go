@@ -430,8 +430,15 @@ func (c *compiler) text(n *query.Text) (string, error) {
 	}
 	a := "frk_fold(" + c.arg(value) + ")"
 	// A word matches in any of the stemmers (English, Dutch, French), or exactly with its accents folded.
-	return fmt.Sprintf("(c.tsv @@ websearch_to_tsquery('english', %[1]s) or c.tsv_nl @@ websearch_to_tsquery('dutch', %[1]s) or "+
-		"c.tsv_fr @@ websearch_to_tsquery('french', %[1]s) or c.tsv_exact @@ websearch_to_tsquery('simple', unaccent(%[1]s)))", a), nil
+	cond := fmt.Sprintf("c.tsv @@ websearch_to_tsquery('english', %[1]s) or c.tsv_nl @@ websearch_to_tsquery('dutch', %[1]s) or "+
+		"c.tsv_fr @@ websearch_to_tsquery('french', %[1]s) or c.tsv_exact @@ websearch_to_tsquery('simple', unaccent(%[1]s))", a)
+	// A word of five letters or more also matches the longer words that begin with it, which joins forms that no stemmer does
+	// ("plaats" and "plaatsen": Dutch Snowball reads them as `plat` and `plaats`). It is only a way in: the rank comes from the
+	// stemmers, so these matches follow the others.
+	if !n.Quoted && isPrefixable(n.Value) {
+		cond += fmt.Sprintf(" or c.tsv_exact @@ to_tsquery('simple', unaccent(%s) || ':*')", c.arg(strings.ToLower(n.Value)))
+	}
+	return "(" + cond + ")", nil
 }
 
 func (c *compiler) field(n *query.Field) (string, error) {
@@ -651,6 +658,23 @@ func escapeLike(s string) string {
 }
 
 // keepLetters keeps the letters and digits of a word, for a prefix search, and drops the rest.
+// MinPrefix is how many letters a word needs before it also matches the longer words that begin with it. Shorter words would
+// match too much ("sign" is the start of "signature", "signal" and "signed").
+const MinPrefix = 5
+
+// isPrefixable reports whether a plain word is made of letters only and is long enough to be matched by its beginning. Numbers
+// and references are left exact: "4471" is not the start of "44710".
+func isPrefixable(s string) bool {
+	n := 0
+	for _, r := range s {
+		if !unicode.IsLetter(r) {
+			return false
+		}
+		n++
+	}
+	return n >= MinPrefix
+}
+
 func keepLetters(s string) string {
 	var b strings.Builder
 	for _, r := range s {
