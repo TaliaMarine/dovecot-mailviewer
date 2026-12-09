@@ -140,7 +140,7 @@ func ValidateRule(root query.Node, now time.Time) error {
 //
 // With a Group, the result has one row for each group of matching messages (a conversation, or a sender): the best
 // match of the group, with the number of messages of the group that match.
-func compile(q query.Query, now time.Time, limit int, sc scope, group Group) (Plan, error) {
+func compile(q query.Query, now time.Time, limit int, sc scope, group Group, rankNorm int) (Plan, error) {
 	where, c, err := whereOf(q.Root, now, sc, viewOf(q.Root))
 	if err != nil {
 		return Plan{}, err
@@ -150,9 +150,9 @@ func compile(q query.Query, now time.Time, limit int, sc scope, group Group) (Pl
 	rank := "0::real"
 	if len(c.words) > 0 {
 		joined := "frk_fold(" + c.arg(strings.Join(c.words, " ")) + ")"
-		rank = fmt.Sprintf("greatest(ts_rank_cd(c.tsv, websearch_to_tsquery('english', %[1]s)), "+
-			"ts_rank_cd(c.tsv_nl, websearch_to_tsquery('dutch', %[1]s)), ts_rank_cd(c.tsv_fr, websearch_to_tsquery('french', %[1]s)), "+
-			"ts_rank_cd(c.tsv_exact, websearch_to_tsquery('simple', unaccent(%[1]s))))::real", joined)
+		rank = fmt.Sprintf("greatest(ts_rank_cd(c.tsv, websearch_to_tsquery('english', %[1]s), %[2]d), "+
+			"ts_rank_cd(c.tsv_nl, websearch_to_tsquery('dutch', %[1]s), %[2]d), ts_rank_cd(c.tsv_fr, websearch_to_tsquery('french', %[1]s), %[2]d), "+
+			"ts_rank_cd(c.tsv_exact, websearch_to_tsquery('simple', unaccent(%[1]s)), %[2]d))::real", joined, rankNorm)
 	}
 	if key := group.key(); key != "" {
 		// The winner of each group is picked among the matching messages first, and only the winners are given a folder

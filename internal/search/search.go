@@ -59,6 +59,10 @@ type Service struct {
 	Users *userdb.Manager
 	// Now is the reference for newer: and older:. Nil uses the clock.
 	Now func() time.Time
+	// RankNorm is the normalization flag given to ts_rank_cd: 0 ignores the length of a message, 1 divides by 1 + the log of it, 2
+	// by the length, and the flags add (PostgreSQL's documentation lists them). With 0, a long document that says a word often
+	// outranks a short mail about it.
+	RankNorm int
 }
 
 // Search runs a query for one user: the best matches first, then the newest. Messages that have no copy left on the
@@ -95,7 +99,7 @@ func (s *Service) SearchBy(ctx context.Context, userID int64, text string, limit
 	if err != nil {
 		return nil, err
 	}
-	plan, err := compile(q, s.clock(), limit, sc, group)
+	plan, err := compile(q, s.clock(), limit, sc, group, s.RankNorm)
 	if err != nil {
 		return nil, err
 	}

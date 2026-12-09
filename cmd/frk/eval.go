@@ -34,6 +34,7 @@ options:
   -out     also write the report to this file (default testdata/eval/search/results.txt) [search]
   -query   the search to list; for why, the words to look for                [list, why]
   -key     the stable key of the message (mid:...)                           [why]
+  -rank-norm  try a ranking length normalization (0, 1, 2, 4, 8, 16, 32 and sums) [search, list]
 `
 
 // runEval implements `frk eval`: it reads the database named by the usual configuration, so run it where the app runs.
@@ -53,6 +54,7 @@ func runEval(args []string) error {
 	out := fs.String("out", "testdata/eval/search/results.txt", "where to write the report")
 	q := fs.String("query", "", "the search to list, or the words to look for")
 	key := fs.String("key", "", "the stable key of the message")
+	norm := fs.Int("rank-norm", 0, "ranking length normalization to try: 0 ignores the length of a message, 1 divides by 1+log of it (see PostgreSQL ts_rank_cd)")
 	if err := fs.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -89,7 +91,7 @@ func runEval(args []string) error {
 	if err != nil {
 		return err
 	}
-	svc := &search.Service{Users: users}
+	svc := &search.Service{Users: users, RankNorm: *norm}
 	pool, err := users.For(ctx, id)
 	if err != nil {
 		return err
