@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -44,6 +45,8 @@ type ocrWorker struct {
 	sy  *Syncer
 	log *slog.Logger
 }
+
+func (w *ocrWorker) Timeout(*river.Job[OCRArgs]) time.Duration { return LongJob }
 
 func (w *ocrWorker) Work(ctx context.Context, job *river.Job[OCRArgs]) error {
 	n, err := w.sy.OCR(ctx, job.Args.UserID)

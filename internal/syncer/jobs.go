@@ -119,6 +119,13 @@ type mailboxWorker struct {
 	log *slog.Logger
 }
 
+// LongJob is how long a pass over a folder, or the reading of a user's pictures, may run. River's default is one minute, which
+// cuts off the first pass over a folder of thousands of messages and leaves it creeping forward one minute at a time.
+// A pass keeps its progress as it goes, so a longer limit only decides when a stuck one is given up on.
+const LongJob = 12 * time.Hour
+
+func (w *mailboxWorker) Timeout(*river.Job[MailboxArgs]) time.Duration { return LongJob }
+
 func (w *mailboxWorker) Work(ctx context.Context, job *river.Job[MailboxArgs]) error {
 	res, err := w.sy.SyncMailbox(ctx, job.Args.UserID, job.Args.Mailbox)
 	switch {

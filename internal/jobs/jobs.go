@@ -51,7 +51,9 @@ type Options struct {
 
 // NewClient builds a River client for this instance's roles. It does not start it.
 func NewClient(pool *pgxpool.Pool, o Options) (*river.Client[pgx.Tx], error) {
-	cfg := &river.Config{Logger: o.Log}
+	// A job that runs longer than RescueStuckJobsAfter is taken for dead and run again, so it must be longer than the longest
+	// job (syncer.LongJob, 12 hours); River's default of one hour would run a long first pass twice at once.
+	cfg := &river.Config{Logger: o.Log, RescueStuckJobsAfter: 13 * time.Hour}
 	if o.Roles(config.RoleWorker) {
 		workers := river.NewWorkers()
 		river.AddWorker(workers, &heartbeatWorker{log: o.Log})
