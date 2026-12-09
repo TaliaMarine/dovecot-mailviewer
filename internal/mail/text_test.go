@@ -150,3 +150,24 @@ func TestAnAttachmentOverTheLimitIsMeasuredNotKept(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// Outlook gives the PDFs it attaches a Content-ID. That does not make them pictures embedded in the message: only a part that the
+// message's HTML refers to by its Content-ID is. (The first real archive had its scanned and attached PDFs skipped for this.)
+func TestAnAttachmentWithAContentIDIsNotInlineUnlessTheHTMLShowsIt(t *testing.T) {
+	raw := []byte("From: a@example.test\r\nSubject: s\r\nContent-Type: multipart/mixed; boundary=XX\r\n\r\n" +
+		"--XX\r\nContent-Type: text/html\r\n\r\n<p>hello <img src=\"cid:logo@x\"></p>\r\n" +
+		"--XX\r\nContent-Type: image/png; name=logo.png\r\nContent-Disposition: inline; filename=logo.png\r\nContent-ID: <logo@x>\r\nContent-Transfer-Encoding: base64\r\n\r\nAAECAwQF\r\n" +
+		"--XX\r\nContent-Type: application/pdf; name=\"Brief VME.pdf\"\r\nContent-Disposition: attachment; filename=\"Brief VME.pdf\"\r\nContent-ID: <abc-123@outlook.test>\r\nContent-Transfer-Encoding: base64\r\n\r\nAAECAwQF\r\n" +
+		"--XX\r\nContent-Type: image/jpeg; name=photo.jpg\r\nContent-Disposition: inline; filename=photo.jpg\r\nContent-Transfer-Encoding: base64\r\n\r\nAAECAwQF\r\n" +
+		"--XX--\r\n")
+	got, err := Attachments(raw, 1<<20, func(string, string) bool { return true })
+	if err != nil || len(got) != 3 {
+		t.Fatalf("%d attachments, %v", len(got), err)
+	}
+	want := map[string]bool{"logo.png": true, "Brief VME.pdf": false, "photo.jpg": false}
+	for _, a := range got {
+		if a.Inline != want[a.Filename] {
+			t.Errorf("%s: inline %v, want %v", a.Filename, a.Inline, want[a.Filename])
+		}
+	}
+}

@@ -211,3 +211,22 @@ func testPDF(line string) []byte {
 	fmt.Fprintf(&b, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(offsets)+1, xref)
 	return b.Bytes()
 }
+
+// Outlook gives the attachments it sends a Content-ID. They are attachments all the same: their text is read and they are
+// listed. (The first real archive had every one of them skipped.)
+func TestAnAttachmentWithAContentIDIsStillRead(t *testing.T) {
+	f := newFixture(t, 10)
+	doc := zipBytes(t, map[string]string{"word/document.xml": wordXML})
+	raw := rawWithAttachments("cid1@example.test", "From Outlook", "see attached", att{"quote.docx", "application/octet-stream", doc})
+	raw = strings.Replace(raw, "Content-Transfer-Encoding: base64", "Content-ID: <abc-123@outlook.test>\r\nContent-Transfer-Encoding: base64", 1)
+	uid := f.srv.add("INBOX", "cid1@example.test", "From Outlook")
+	f.srv.edit("INBOX", uid, func(m *imap.Meta) { m.HasAttachments = true })
+	f.srv.setBody("cid1@example.test", raw)
+	f.sync("INBOX")
+	if got := f.shown("zebrafish"); !slices.Equal(got, []string{"From Outlook"}) {
+		t.Fatalf("the text of the document: %v", got)
+	}
+	if n := f.count("select count(*) from attachments where filename = 'quote.docx'"); n != 1 {
+		t.Fatalf("the attachment is recorded: %d", n)
+	}
+}

@@ -3,6 +3,7 @@ package mail
 import (
 	"errors"
 	"io"
+	"regexp"
 	"strings"
 
 	gomsg "github.com/emersion/go-message"
@@ -16,7 +17,10 @@ type AttachmentData struct {
 	Filename    string
 	ContentType string
 	Size        int64
-	Inline      bool
+	// Inline is true for a picture that the message's HTML shows by its Content-ID (a logo, a signature, a banner). A part
+	// that merely has a Content-ID, as Outlook gives to the PDFs it attaches, is not inline: it is an attachment.
+	Inline bool
+	cid    string
 	// Data is the content. It is nil when the attachment is larger than the limit given, or when it was not wanted.
 	Data []byte
 	// TooLarge says the attachment was over the limit, so its Data is not here.
@@ -40,6 +44,7 @@ func Attachments(raw []byte, maxBytes int64, wanted func(filename, contentType s
 	defer mr.Close()
 
 	var out []AttachmentData
+	referenced := map[string]bool{} // the Content-IDs that the HTML of the message refers to
 	index := 0
 	for {
 		p, err := mr.NextPart()
@@ -54,7 +59,14 @@ func Attachments(raw []byte, maxBytes int64, wanted func(filename, contentType s
 		}
 		info := classify(p)
 		if info.isBody {
-			_, _ = io.Copy(io.Discard, io.LimitReader(p.Body, maxPartBytes))
+			if info.ctype == "text/html" {
+				html, _ := io.ReadAll(io.LimitReader(p.Body, maxPartBytes))
+				for _, m := range cidReference.FindAllSubmatch(html, -1) {
+					referenced[strings.ToLower(strings.Trim(string(m[1]), "<> \t"))] = true
+				}
+			} else {
+				_, _ = io.Copy(io.Discard, io.LimitReader(p.Body, maxPartBytes))
+			}
 			continue
 		}
 		if len(out) >= maxAttachment {
@@ -65,7 +77,7 @@ func Attachments(raw []byte, maxBytes int64, wanted func(filename, contentType s
 		if name == "" {
 			name = defaultName(info.ctype, index)
 		}
-		a := AttachmentData{Index: index, Filename: SafeFilename(name), ContentType: info.ctype, Inline: info.disp == "inline" || info.cid != ""}
+		a := AttachmentData{Index: index, Filename: SafeFilename(name), ContentType: info.ctype, cid: strings.ToLower(info.cid)}
 		if wanted != nil && wanted(a.Filename, a.ContentType) {
 			b, _ := io.ReadAll(io.LimitReader(p.Body, maxBytes+1))
 			a.Size = int64(len(b))
@@ -82,5 +94,12 @@ func Attachments(raw []byte, maxBytes int64, wanted func(filename, contentType s
 		out = append(out, a)
 		index++
 	}
+	// Which parts are embedded is known only once the whole message has been read: the HTML may come before or after them.
+	for i := range out {
+		out[i].Inline = out[i].cid != "" && referenced[out[i].cid]
+	}
 	return out, nil
 }
+
+// cidReference finds the Content-IDs an HTML body refers to: src="cid:logo@example", url(cid:logo@example).
+var cidReference = regexp.MustCompile(`(?i)cid:([^"'\s>)]+)`)
