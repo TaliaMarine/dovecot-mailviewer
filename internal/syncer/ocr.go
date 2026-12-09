@@ -12,6 +12,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/extract"
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/imap"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/mail"
 )
 
@@ -115,13 +116,17 @@ func (s *Syncer) OCR(ctx context.Context, userID int64) (done int, err error) {
 		}
 		for _, name := range order {
 			group := byMailbox[name]
+			// The messages are fetched while holding the person's one IMAP connection, and read after letting it go: OCR takes
+			// minutes, and everything else that needs the mail server (the folder passes, the folder list) waits for that
+			// connection.
+			var bodies []imap.Body
+			byUID := map[uint32]ocrTarget{}
 			err := s.conn.Do(ctx, userID, func(src Source) error {
 				st, err := src.Examine(ctx, name)
 				if err != nil {
 					return err
 				}
 				var uids []uint32
-				byUID := map[uint32]ocrTarget{}
 				for _, t := range group {
 					if t.uidvalidity != st.UIDValidity {
 						continue // the folder was reset; the next pass over it will sort out its messages
@@ -132,28 +137,25 @@ func (s *Syncer) OCR(ctx context.Context, userID int64) (done int, err error) {
 				if len(uids) == 0 {
 					return nil
 				}
-				bodies, err := src.Bodies(ctx, uids)
-				if err != nil {
-					return err
-				}
-				for _, b := range bodies {
-					t, ok := byUID[b.UID]
-					if !ok {
-						continue
-					}
-					n, err := s.ocrMessage(ctx, pool, t.contentID, b.Raw)
-					done += n
-					if n > 0 && done/50 != (done-n)/50 {
-						s.cfg.Log.Info("OCR progress", "user", userID, "attachments", done)
-					}
-					if err != nil {
-						return err
-					}
-				}
-				return nil
+				bodies, err = src.Bodies(ctx, uids)
+				return err
 			})
 			if err != nil {
 				return done, err
+			}
+			for _, b := range bodies {
+				t, ok := byUID[b.UID]
+				if !ok {
+					continue
+				}
+				n, err := s.ocrMessage(ctx, pool, t.contentID, b.Raw)
+				done += n
+				if n > 0 && done/50 != (done-n)/50 {
+					s.cfg.Log.Info("OCR progress", "user", userID, "attachments", done)
+				}
+				if err != nil {
+					return done, err
+				}
 			}
 		}
 	}

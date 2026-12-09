@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -186,5 +187,57 @@ func TestOCROverARealMailServer(t *testing.T) {
 	t.Logf("OCR read %d attachment(s) over IMAP in %s", done, time.Since(start).Round(time.Millisecond))
 	if got := f.shown(amount); !slices.Equal(got, []string{subject}) {
 		t.Fatalf("the amount %s: %v", amount, got)
+	}
+}
+
+// serialConn is the real pool's behaviour: one operation at a time for a person.
+type serialConn struct {
+	mu    sync.Mutex
+	inner Connector
+}
+
+func (c *serialConn) Do(ctx context.Context, uid int64, fn func(Source) error) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.inner.Do(ctx, uid, fn)
+}
+
+// OCR takes minutes. It must not do it while holding the person's one connection to the mail server, or the folder passes
+// and the folder list wait for it (the first deployment's sync crawled for exactly this reason).
+func TestOCRDoesNotHoldTheMailConnectionWhileItReads(t *testing.T) {
+	dir := t.TempDir()
+	tool := filepath.Join(dir, "tesseract")
+	if err := os.WriteFile(tool, []byte("#!/bin/sh\nsleep 1\necho 'slow words 4471'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f := newFixture(t, 10)
+	for _, id := range []string{"s1@example.test", "s2@example.test"} {
+		f.addWithAttachments(id, "Scan "+id, "x", att{id + ".png", "image/png", make([]byte, extract.MinPicture)})
+	}
+	f.sync("INBOX")
+	f.sy.conn = &serialConn{inner: f.srv}
+	f.sy.cfg.OCR = &extract.OCR{Tesseract: tool, Timeout: 10 * time.Second}
+
+	done := make(chan int, 1)
+	go func() {
+		n, err := f.sy.OCR(context.Background(), f.uid)
+		if err != nil {
+			t.Error(err)
+		}
+		done <- n
+	}()
+	time.Sleep(400 * time.Millisecond) // the first picture is being read now
+	start := time.Now()
+	if err := f.sy.conn.Do(context.Background(), f.uid, func(Source) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if waited := time.Since(start); waited > 500*time.Millisecond {
+		t.Fatalf("somebody else needing the mail server waited %s for the OCR: it holds the connection while it reads", waited)
+	}
+	if n := <-done; n != 2 {
+		t.Fatalf("OCR read %d pictures, want 2", n)
+	}
+	if got := f.shown("4471"); len(got) != 2 {
+		t.Fatalf("both pictures are searchable: %v", got)
 	}
 }
