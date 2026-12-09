@@ -17,7 +17,9 @@ spec:
   enableSuperuserAccess: false
   storage:
     size: {{ .Values.postgres.storage.size }}
-    storageClass: {{ .Values.postgres.storage.storageClass }}
+    {{- with .Values.postgres.storage.storageClass }}
+    storageClass: {{ . }}
+    {{- end }}
   resources:
     {{- toYaml .Values.postgres.resources | nindent 4 }}
   bootstrap:

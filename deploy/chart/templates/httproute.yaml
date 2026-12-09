@@ -1,4 +1,4 @@
-{{- if .Values.route.host }}
+{{- if and .Values.route.host .Values.route.parentRefs }}
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:

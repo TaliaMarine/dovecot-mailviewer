@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (Go)
+    runs-on: ubuntu-latest
+    services:
+      # The tests that need PostgreSQL run against this (pgvector is one of the extensions Franking installs). The tests that
+      # need the Dovecot of the dev stack skip themselves.
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_PASSWORD: pw
+          POSTGRES_DB: frk
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      FRK_TEST_DATABASE_URL: postgres://postgres:pw@localhost:5432/frk?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Format, vet and build
+        run: |
+          set -euo pipefail
+          unformatted=$(gofmt -l cmd internal)
+          [ -z "$unformatted" ] || { echo "gofmt needed:"; echo "$unformatted"; exit 1; }
+          go vet ./...
+          go build ./...
+      - name: Tests
+        run: go test ./...
+      - name: API schema is up to date
+        run: |
+          set -euo pipefail
+          go run ./cmd/frk openapi > /tmp/openapi.yaml
+          diff -u api/openapi.yaml /tmp/openapi.yaml || { echo "api/openapi.yaml is stale: run 'task gen' and commit"; exit 1; }
+
+  frontend:
+    name: Frontend (Vue)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26"
+      - name: Install pnpm (the version of the lockfile)
+        run: npm install --global --no-fund --no-audit pnpm@9.12.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+
+  helm:
+    name: Helm chart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      - name: Lint and render
+        run: |
+          set -euo pipefail
+          args=(--set publicURL=https://franking.example.com --set imap.addr=mail.example.com:993
+                --set oidc.issuerURL=https://idp.example.com/application/o/franking/ --set oidc.clientID=ci)
+          helm lint deploy/chart "${args[@]}"
+          helm template ci deploy/chart "${args[@]}" > /dev/null
+          helm template ci deploy/chart "${args[@]}" --set route.host=franking.example.com --set 'route.parentRefs[0].name=gw' --set metrics.serviceMonitor.enabled=true > /dev/null
+          helm template ci deploy/chart "${args[@]}" --set networkPolicy.enabled=true --set networkPolicy.ingressNamespace=gw \
+            --set networkPolicy.identityProvider.namespace=idp --set networkPolicy.mailServer.namespace=mail > /dev/null
+
+  images:
+    name: Docker build
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [distroless, worker]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/Dockerfile
+          target: ${{ matrix.target }}
+          push: false

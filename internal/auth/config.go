@@ -25,8 +25,8 @@ type Config struct {
 	BaseURL   *url.URL
 	IssuerURL string
 	ClientID  string
-	// ClientSecret is empty for a public client, which proves itself with PKCE alone. Authentik applications made with
-	// `hlctl ak create app` are public clients, and nothing about them is stored in Git.
+	// ClientSecret is empty for a public client, which proves itself with PKCE alone. A public client keeps
+	// no secret to store.
 	ClientSecret string
 
 	// RoleClaim names the ID token claim that carries group names. AdminGroups and UserGroups map them to roles.

@@ -87,3 +87,25 @@ is the stored connection: each person has to connect their mailbox again with th
 A supported way to start over with a new key (`frk keys reset`: clear the unreadable secrets and the sessions that
 depend on them, keep the accounts) is **not built yet**. Until it is, keeping the master key backed up is the
 recovery plan, which is why the restore drill treats the key as part of the backup.
+
+## If the master key is lost
+
+Without the master key a person's data key cannot be unwrapped, so their stored mailbox password and the password of their
+own database are unreadable, and **sign-in for them stops** with "unwrap data key". Nothing can recover those secrets, but
+what they protected can be made again:
+
+```
+frk keys reset -user them@example.com          # says what it would erase
+frk keys reset -user them@example.com -yes     # erases it
+```
+
+Reset erases the person's own database and role, their sessions, and their stored secrets, in that order, so a run that
+stopped halfway can be run again. It refuses while the current master key still opens their data key, because then nothing is
+lost (`-force` erases anyway). At their next sign-in they get a new data key under the current master key, and connect the
+mailbox again by typing its password.
+
+**What is lost:** what Franking owns in that person's database: lenses, ignore rules, read state, trusted senders. **What is
+not lost:** the mail, which is on the server, and the search index, which the next sync rebuilds. For an archive that is read
+and searched, that is often a price worth paying instead of keeping a copy of the key; for one with a lot of lenses and rules
+it may not be, and then the key should be copied out of its Secret and kept with the other secrets.
+

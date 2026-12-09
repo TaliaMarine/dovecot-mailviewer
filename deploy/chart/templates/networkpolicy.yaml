@@ -1,7 +1,6 @@
 {{- if .Values.networkPolicy.enabled }}
-# Cilium policies (the cluster has no default deny: a pod that a policy selects is denied everything it does not list, in
-# the directions the policy lists). Cilium checks addresses after the service has been translated, so the mail server and
-# the gateway are matched by their pods and pod ports.
+# Cilium policies. A pod that a policy selects is denied everything it does not list, in the directions the policy lists.
+# Cilium checks addresses after the service has been translated, so the peers are matched by their pods and pod ports.
 {{- $np := .Values.networkPolicy }}
 ---
 apiVersion: cilium.io/v2
@@ -19,7 +18,7 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels:
-            k8s:io.kubernetes.pod.namespace: {{ $np.gateway.namespace }}
+            k8s:io.kubernetes.pod.namespace: {{ required "networkPolicy.ingressNamespace is required" $np.ingressNamespace }}
       toPorts: [{ports: [{port: "8080", protocol: TCP}]}]
     - fromEntities: [host]          # the kubelet's probes
       toPorts: [{ports: [{port: "8080", protocol: TCP}]}]
@@ -37,16 +36,12 @@ spec:
       toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
     # The mail server: sign-in checks the mailbox password, and a click opens a message.
     - toEndpoints:
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: {{ $np.dovecot.namespace }}
-            app.kubernetes.io/name: {{ $np.dovecot.appName }}
-      toPorts: [{ports: [{port: {{ $np.dovecot.port | quote }}, protocol: TCP}]}]
-    # The sign-in provider, through the gateway.
+        {{- include "franking.peer" $np.mailServer | nindent 8 }}
+      toPorts: [{ports: [{{ include "franking.ports" $np.mailServer.ports }}]}]
+    # The sign-in provider.
     - toEndpoints:
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: {{ $np.gateway.namespace }}
-            gateway.envoyproxy.io/owning-gateway-name: {{ $np.gateway.gatewayName }}
-      toPorts: [{ports: [{port: "10443", protocol: TCP}, {port: "443", protocol: TCP}]}]
+        {{- include "franking.peer" $np.identityProvider | nindent 8 }}
+      toPorts: [{ports: [{{ include "franking.ports" $np.identityProvider.ports }}]}]
     {{- if $np.remoteImages }}
     - toEntities: [world]           # remote images of a message, through the image proxy (it refuses private addresses)
       toPorts: [{ports: [{port: "443", protocol: TCP}, {port: "80", protocol: TCP}]}]
@@ -80,8 +75,6 @@ spec:
       toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
     # The mail server, and nothing else: the readers of attachments have no way out to the Internet.
     - toEndpoints:
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: {{ $np.dovecot.namespace }}
-            app.kubernetes.io/name: {{ $np.dovecot.appName }}
-      toPorts: [{ports: [{port: {{ $np.dovecot.port | quote }}, protocol: TCP}]}]
+        {{- include "franking.peer" $np.mailServer | nindent 8 }}
+      toPorts: [{ports: [{{ include "franking.ports" $np.mailServer.ports }}]}]
 {{- end }}

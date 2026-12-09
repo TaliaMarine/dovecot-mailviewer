@@ -12,7 +12,7 @@
 #     -v ./master.key:/run/secrets/master.key:ro franking:dev
 #
 # `task image` builds it and `task image:check` proves those properties (docs/ops/image.md). The last stage is the
-# default; `--target worker` builds the variant that also carries the attachment readers.
+# default; `--target worker` builds the variant that also carries the attachment readers (the stages are `distroless` and `worker`).
 
 # ---- the web app -------------------------------------------------------------------------------------------------
 FROM node:26-alpine AS web
@@ -66,7 +66,7 @@ HEALTHCHECK --interval=15s --timeout=4s --start-period=20s --retries=3 CMD ["/fr
 
 # ---- the image ---------------------------------------------------------------------------------------------------
 # Distroless static: no shell, no package manager, CA certificates and time zones included, a non-root user (65532).
-FROM gcr.io/distroless/static-debian13:nonroot
+FROM gcr.io/distroless/static-debian13:nonroot AS distroless
 ARG VERSION=dev
 ARG COMMIT=
 LABEL org.opencontainers.image.title="Franking" \

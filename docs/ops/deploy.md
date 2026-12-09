@@ -1,61 +1,76 @@
-# Deploying Franking in the homelab cluster
+# Deploying Franking in Kubernetes
 
-Franking runs in the Kubernetes cluster that is managed from `homelab-argocd-state`, the way the other applications of the
-homelab do: a chart published to `oci.tusca.be`, an Authentik application, a route on the default gateway, and a one-line
-`version:` bump in the state repository.
+Franking comes as two container images and a Helm chart, published to GitHub's registry by the Publish workflow
+(`.github/workflows/publish.yml`):
 
+| Artifact | What |
+|---|---|
+| `ghcr.io/<owner>/franking:<version>` | the web role (API and web app): distroless, one binary |
+| `ghcr.io/<owner>/franking-worker:<version>` | the worker and scheduler roles: the same binary with poppler and tesseract (eng, nld, fra, deu) |
+| `oci://ghcr.io/<owner>/charts/franking` | the chart; its version is the images' version |
+
+Publish by running the workflow with a version (`X.Y.Z`), or by pushing a tag `vX.Y.Z`. An ordinary push builds and tests,
+and publishes nothing. If the cluster cannot pull the packages anonymously, make them public in the repository's package
+settings, or give the chart's pods an image pull secret.
+
+## What the chart makes
+
+| Part | What |
+|---|---|
+| `<release>-web` | the API and the web app, role `api` |
+| `<release>-worker` | the sync, the text and OCR jobs and the scheduler, roles `worker,scheduler`; one pod, a scratch `/tmp` |
+| `<release>-postgres` | a CloudNativePG cluster of its own, with pgvector (`postgres.enabled: false` and `postgres.existingSecret` use your own) |
+| `<release>-master-key` | the key that wraps each person's data key, made once by the cluster's secret generator |
+| route, network policies, service monitor | optional, by values |
+
+The worker is the only pod that reads attachments, so it is the only one that carries the parsers; with the network policies
+on, it can reach the mail server and the database and nothing else.
+
+Each person gets a database and a role of their own, so the application's database role has `CREATEDB` and `CREATEROLE`, and
+the extensions are made by the superuser in the application database and in `template1`. A shared PostgreSQL that cannot
+grant those is not enough: that is why the chart brings its own.
+
+## Values you must give
+
+```yaml
+publicURL: https://franking.example.com
+oidc:
+  issuerURL: https://idp.example.com/application/o/franking/   # an OIDC provider with a PUBLIC client (PKCE, no secret)
+  clientID: <the client's id>
+  adminGroups: [mail-admins]                                   # members of these groups may sign in, as administrators
+imap:
+  addr: mail.example.com:993
 ```
-this repository ──CI (build.yaml)──▶ oci.tusca.be/franking, franking-worker, franking-chart:<version>
-                                         │
-homelab-argocd-state/applications/franking  (kustomization.yaml: version: <version>)  ──Argo CD──▶ namespace franking
-```
 
-## What runs
+Everything else has a default (`values.yaml` lists it). The redirect URI of the client is `<publicURL>/auth/callback`.
+Turn on `networkPolicy` (Cilium) and give it the namespaces and labels of the ingress, the identity provider and the mail
+server, and `route` (Gateway API) with a host and its parents, as the cluster needs.
 
-| Part | What | Image |
-|---|---|---|
-| `franking-web` | the API and the web app, role `api` | `oci.tusca.be/franking`, distroless, one binary |
-| `franking-worker` | the sync, the text and OCR jobs and the scheduler, roles `worker,scheduler` | `oci.tusca.be/franking-worker`: the same binary, with poppler and tesseract (eng, nld, fra, deu) |
-| `franking-postgres` | a CloudNativePG cluster of its own, with pgvector | Immich's image, for the same reason |
-| `franking-master-key` | the key that wraps each person's data key, made once by the cluster's secret generator | |
+## First start
 
-The worker is the only pod that reads attachments, so it is the only one that carries the parsers; it can reach the mail
-server and the database and nothing else. The web pods can also reach the sign-in provider through the gateway, and the
-Internet for remote images (`networkPolicy.remoteImages`).
+1. Install the chart. The database cluster takes a minute or two; the pods wait for its Secret.
+2. Sign in, and give the mailbox on the page that asks. The password is typed there and stored encrypted; it is in no file
+   of this repository. The worker then reads every folder, then the text of every message, then the attachments, then OCRs
+   what is left. `GET /api/v1/sync` says how far it is.
 
-The cluster of the homelab has a shared PostgreSQL, but Franking makes a database and a role for each person, which needs
-`CREATEDB` and `CREATEROLE` and extensions that the shared cluster's image does not carry, so it has its own.
+## The master key
 
-## The first deployment, in this order
-
-1. **Publish.** Push to this repository with `#publish` in the commit message (or run the Build workflow by hand). It
-   tests, builds both images for amd64, and pushes the chart. The version is in the run's summary.
-2. **The Authentik application**, before the first sync (its id goes into the values):
-   `hlctl ak create app franking --callback https://franking.tusca.be/auth/callback --group homelab-admins`
-   It prints the client id; `hlctl ak health` lists it again.
-3. **The state repository.** Copy `deploy/argocd/franking/` to `applications/franking/`, put the published version in
-   `kustomization.yaml` and the client id in `values.yaml`, commit and push. The application appears in a few minutes and
-   syncs by itself. The database cluster takes a minute or two to come up; the pods wait for its Secret.
-4. **Connect the mailbox.** Sign in at https://franking.tusca.be and give the mailbox on the page
-   that asks. The password is typed there and stored encrypted; it is in no file of any repository. The worker then reads
-   every folder, then the text of every message, then the attachments, then OCRs what is left. `GET /api/v1/sync` says how
-   far it is.
-5. **Back the master key up**, somewhere that is not the cluster: `kubectl -n franking get secret franking-master-key
-   -o jsonpath='{.data.master\.key}' | base64 -d`. Without it every person connects their mailbox again.
-
-Later versions: `#publish #deploy` in a commit message publishes and bumps the state repository, once the GitHub App named
-in `deploy.yaml` exists (`FRANKING_DEPLOY_CLIENT_ID` and `FRANKING_DEPLOY_PRIVATE_KEY` in the runner's environment).
-Until then, change the `version:` line by hand.
+The generated key is the one secret the database backup does not hold (docs/ops/keys.md). **Losing it is recoverable but
+not free.** Every stored mailbox password and every person's data key becomes unreadable, and sign-in for an existing
+person stops at "unwrap data key". Recovery is to erase that person's stored secrets and database and start again:
+`frk keys reset -user <email>` (see docs/ops/keys.md). What is lost is what Franking itself owns in that person's database
+(lenses, ignore rules, read state); the mail index is rebuilt from the server by the next sync, and the mailbox password is
+typed again. If that is acceptable, nothing about the key needs backing up; if it is not, copy the key out of the Secret
+(`kubectl get secret <release>-master-key -o jsonpath='{.data.master\.key}' | base64 -d`) into your secret store.
 
 ## Measuring search quality in the cluster
 
-The archive is in the cluster's database, so the gate of docs/spec/05 §8 runs in the worker pod, which has the database
-URL and the master key already:
+The gate of docs/spec/05 §8 runs in the worker pod, which has the database URL and the master key already:
 
 ```
-kubectl -n franking cp questions.yaml deploy/franking-worker:/tmp/questions.yaml
-kubectl -n franking exec deploy/franking-worker -- /frk eval list -user you@example.com -query "ghent invoice"
-kubectl -n franking exec deploy/franking-worker -- /frk eval search -user you@example.com -file /tmp/questions.yaml -out ""
+kubectl cp questions.yaml <namespace>/<worker pod>:/tmp/questions.yaml
+kubectl -n <namespace> exec deploy/<release>-worker -- /frk eval list -user you@example.com -query "invoice"
+kubectl -n <namespace> exec deploy/<release>-worker -- /frk eval search -user you@example.com -file /tmp/questions.yaml -out ""
 ```
 
 The questions are private: they go from your machine to that pod's scratch directory and nowhere else, and are gone when the

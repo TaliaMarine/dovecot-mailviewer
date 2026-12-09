@@ -68,3 +68,16 @@ app.kubernetes.io/component: {{ .component }}
 - {name: imap-ca, mountPath: /run/secrets/imap-ca, readOnly: true}
 {{- end }}
 {{- end }}
+
+{{- define "franking.peer" -}}
+- matchLabels:
+    k8s:io.kubernetes.pod.namespace: {{ required "networkPolicy peers need a namespace" .namespace }}
+    {{- range $k, $v := .podLabels }}
+    {{ $k }}: {{ $v | quote }}
+    {{- end }}
+{{- end }}
+{{- define "franking.ports" -}}
+{{- $out := list -}}
+{{- range . }}{{ $out = append $out (printf "{port: %q, protocol: TCP}" (toString .)) }}{{ end -}}
+{{ join ", " $out }}
+{{- end }}

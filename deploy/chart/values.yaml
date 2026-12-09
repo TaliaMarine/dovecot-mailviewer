@@ -4,25 +4,25 @@
 image:
   # The web image is distroless (one binary, nothing else). The worker image adds poppler and tesseract, the readers of
   # attachments, which is why the two roles use different images.
-  repository: oci.tusca.be/franking
-  workerRepository: oci.tusca.be/franking-worker
+  repository: ghcr.io/taliamarine/franking
+  workerRepository: ghcr.io/taliamarine/franking-worker
   tag: ""            # default: the chart's appVersion
   pullPolicy: IfNotPresent
 
 # Where people reach the app (it decides the sign-in redirect and the cookies).
-publicURL: ""        # https://franking.tusca.be
+publicURL: ""        # https://franking.example.com
 
 # Sign-in: OIDC with PKCE against a public client (no secret). Only members of these groups get in: adminGroups become
-# administrators, userGroups ordinary users.
+# administrators, userGroups ordinary users. The groups are read from the token's `groups` claim.
 oidc:
-  issuerURL: ""      # https://authentik.tusca.be/application/o/franking/
+  issuerURL: ""      # https://idp.example.com/application/o/franking/
   clientID: ""
-  adminGroups: [homelab-admins]
+  adminGroups: [mail-admins]
   userGroups: []
 
 # The mail server the archive lives on, and what the worker does with it.
 imap:
-  addr: ""           # dovecot.tusca.be:993
+  addr: ""           # mail.example.com:993
   caSecret: ""       # a Secret with ca.crt, for a server whose certificate is not from a public authority
 sync:
   watchFolder: none  # none: every folder is read by the two-minute poll (an archive has no INBOX to watch)
@@ -47,46 +47,50 @@ worker:
 masterKey:
   existingSecret: ""
 
-# The PostgreSQL cluster of Franking. It is its own because each person gets a database and a role of their own, which
-# needs CREATEDB and CREATEROLE, and the extensions (pgvector among them); the shared cluster of the homelab grants no
-# application either. The image is the one Immich uses: PostgreSQL 18 with pgvector.
+# The PostgreSQL cluster of Franking (CloudNativePG). It is its own because each person gets a database and a role of their
+# own, which needs CREATEDB and CREATEROLE, and the extensions (pgvector among them). The image is PostgreSQL 18 with
+# pgvector. Set enabled to false and give existingSecret to use a database you run yourself.
 postgres:
   enabled: true
   imageName: ghcr.io/tensorchord/cloudnative-vectorchord:18.6-1.1.1
   instances: 1
   storage:
     size: 20Gi
-    storageClass: tns-iscsi
+    storageClass: ""   # empty: the cluster's default
   resources:
     requests: {cpu: 100m, memory: 512Mi}
     limits: {cpu: "2", memory: 2Gi}
   # Used when postgres.enabled is false: the Secret that holds the control database's connection URI under `uri`.
   existingSecret: ""
 
-# Served through a gateway; TLS is the gateway's.
+# A Gateway API HTTPRoute. Without a host and parentRefs nothing is made: use your own ingress then.
 route:
   host: ""
-  parentRefs:
-    - {name: default-gateway, namespace: envoy-gateway-system, sectionName: https}
+  parentRefs: []     # [{name: my-gateway, namespace: gateways, sectionName: https}]
 
-# Addresses of the proxies in front of the web pods (the gateway's), whose X-Forwarded-For is believed. Without them every
-# request looks like it comes from the gateway.
+# Addresses of the proxies in front of the web pods, whose X-Forwarded-For is believed. Without them every request looks
+# like it comes from the proxy.
 trustedProxies: []
 
+# Cilium network policies. With them the worker can reach only the database and the mail server, and the web pods only those
+# two, the sign-in provider and (optionally) the Internet for remote images. Each peer is a namespace and the labels of its pods.
 networkPolicy:
-  enabled: true
+  enabled: false
   # The web pods fetch the remote images of a message for people who ask for them, through the image proxy, which refuses
   # private addresses itself. Turn this off to close the Internet to them.
   remoteImages: true
-  # Where the sign-in provider is reached: through the gateway, as the other applications do.
-  gateway:
-    namespace: envoy-gateway-system
-    gatewayName: default-gateway
-  # Where the mail server's pods are, matched after the service has been translated to its pod port.
-  dovecot:
-    namespace: dovecot
-    appName: dovecot
-    port: "993"
+  # Who may reach the web pods on 8080: the pods of this namespace (your gateway or ingress controller).
+  ingressNamespace: ""
+  # Where the sign-in provider is reached. Cilium matches after the service has been translated to its pods and pod ports.
+  identityProvider:
+    namespace: ""
+    podLabels: {}
+    ports: ["443"]
+  # The mail server.
+  mailServer:
+    namespace: ""
+    podLabels: {}
+    ports: ["993"]
 
 metrics:
   serviceMonitor:
