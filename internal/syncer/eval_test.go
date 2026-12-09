@@ -141,3 +141,29 @@ func TestExpectedKeysAreComparedWithoutCase(t *testing.T) {
 		t.Fatalf("%+v", r.Results[0])
 	}
 }
+
+// "Why is this not found?" is answered from the index itself: the state, the attachments with their notes, the lengths of
+// the text, and which vectors have each word.
+func TestWhyExplainsHowAMessageIsIndexed(t *testing.T) {
+	f := newFixture(t, 10)
+	doc := zipBytes(t, map[string]string{"word/document.xml": wordXML})
+	f.addWithAttachments("why1@example.test", "Papers", "see attached", att{"quote.docx", "application/octet-stream", doc}, att{"photo.jpg", "image/jpeg", []byte{1, 2, 3}})
+	f.sync("INBOX")
+	pool, err := f.users.For(f.t.Context(), f.uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if err := eval.Why(f.t.Context(), &out, pool, "MID:Why1@Example.test", "zebrafish nonexistentword"); err != nil {
+		t.Fatal(err)
+	}
+	got := out.String()
+	for _, want := range []string{`"Papers"`, "state text", `"quote.docx"`, `"photo.jpg"`, "too small to hold text", `word "zebrafish": english true`, `word "nonexistentword": english false`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the explanation lacks %q:\n%s", want, got)
+		}
+	}
+	if err := eval.Why(f.t.Context(), &out, pool, "mid:nobody@example.test", ""); err == nil {
+		t.Error("a message that is not in the index must say so")
+	}
+}

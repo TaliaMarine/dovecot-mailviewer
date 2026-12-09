@@ -25,12 +25,15 @@ const evalUsage = `usage: frk eval <command> -user <email or id> [options]
 commands:
   search   run the search quality questions (docs/spec/05 §8) and say whether the gate is passed
   list     list the first results of a search with their stable keys, to write the expected messages of a question
+  why      show how one message is indexed (its state, attachments and notes, text lengths, and which words are in which
+           vector): the answer to "why is this not found?"
 
 options:
   -user    the user whose index is searched: their email or their id (required)
   -file    the questions (default testdata/eval/search/questions.yaml)       [search]
   -out     also write the report to this file (default testdata/eval/search/results.txt) [search]
-  -query   the search to list                                                [list]
+  -query   the search to list; for why, the words to look for                [list, why]
+  -key     the stable key of the message (mid:...)                           [why]
 `
 
 // runEval implements `frk eval`: it reads the database named by the usual configuration, so run it where the app runs.
@@ -40,7 +43,7 @@ func runEval(args []string) error {
 		return nil
 	}
 	cmd := args[0]
-	if cmd != "search" && cmd != "list" {
+	if cmd != "search" && cmd != "list" && cmd != "why" {
 		fmt.Fprint(os.Stderr, evalUsage)
 		return fmt.Errorf("unknown eval command %q", cmd)
 	}
@@ -48,7 +51,8 @@ func runEval(args []string) error {
 	who := fs.String("user", "", "the user's email or id")
 	file := fs.String("file", "testdata/eval/search/questions.yaml", "the questions")
 	out := fs.String("out", "testdata/eval/search/results.txt", "where to write the report")
-	q := fs.String("query", "", "the search to list")
+	q := fs.String("query", "", "the search to list, or the words to look for")
+	key := fs.String("key", "", "the stable key of the message")
 	if err := fs.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -89,6 +93,13 @@ func runEval(args []string) error {
 	pool, err := users.For(ctx, id)
 	if err != nil {
 		return err
+	}
+
+	if cmd == "why" {
+		if *key == "" {
+			return errors.New("-key is required")
+		}
+		return eval.Why(ctx, os.Stdout, pool, *key, *q)
 	}
 
 	if cmd == "list" {
