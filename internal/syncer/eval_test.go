@@ -130,3 +130,14 @@ func TestAQuestionFileIsCheckedWithAllItsProblemsAtOnce(t *testing.T) {
 		t.Fatal("an unknown field must be refused")
 	}
 }
+
+// Stable keys are lower case, and a Message-ID copied from a header is not: either finds the message.
+func TestExpectedKeysAreComparedWithoutCase(t *testing.T) {
+	f := newFixture(t, 10)
+	f.srv.add("INBOX", "CaMeL.Case@Example.TEST", "Weekly report")
+	f.sync("INBOX")
+	r := f.runEval(eval.File{Questions: []eval.Question{{ID: "x", Query: "weekly report", Expect: []string{"mid:CaMeL.Case@Example.TEST"}}}})
+	if r.Passed != 1 || r.Results[0].Rank != 1 {
+		t.Fatalf("%+v", r.Results[0])
+	}
+}

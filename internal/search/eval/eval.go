@@ -183,8 +183,12 @@ func Run(ctx context.Context, s Searcher, keys KeyLookup, userID int64, f File) 
 			if err != nil {
 				return r, err
 			}
+			want := make([]string, len(q.Expect))
+			for i, k := range q.Expect {
+				want[i] = strings.ToLower(strings.TrimSpace(k)) // stable keys are made lower case: a pasted Message-ID may not be
+			}
 			for i, h := range hits {
-				if slices.Contains(q.Expect, ks[h.ID]) {
+				if slices.Contains(want, strings.ToLower(ks[h.ID])) {
 					res.Found++
 					if res.Rank == 0 {
 						res.Rank = i + 1
