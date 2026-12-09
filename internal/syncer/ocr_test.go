@@ -241,3 +241,30 @@ func TestOCRDoesNotHoldTheMailConnectionWhileItReads(t *testing.T) {
 		t.Fatalf("both pictures are searchable: %v", got)
 	}
 }
+
+// Each reader is one process on one thread, so the OCR job reads a few messages at a time: four slow pictures take about as long
+// as two when two are read at once.
+func TestOCRReadsSeveralMessagesAtOnce(t *testing.T) {
+	dir := t.TempDir()
+	tool := filepath.Join(dir, "tesseract")
+	if err := os.WriteFile(tool, []byte("#!/bin/sh\nsleep 1\necho 'slow words 4471'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f := newFixture(t, 10)
+	for i := 0; i < 4; i++ {
+		id := fmt.Sprintf("p%d@example.test", i)
+		f.addWithAttachments(id, "Scan "+id, "x", att{id + ".png", "image/png", make([]byte, extract.MinPicture)})
+	}
+	f.sync("INBOX")
+	f.sy.cfg.OCR = &extract.OCR{Tesseract: tool, Timeout: 10 * time.Second}
+	f.sy.cfg.OCRParallel = 4
+	start := time.Now()
+	n, err := f.sy.OCR(context.Background(), f.uid)
+	took := time.Since(start)
+	if err != nil || n != 4 {
+		t.Fatalf("OCR read %d, %v", n, err)
+	}
+	if took > 2500*time.Millisecond {
+		t.Fatalf("four one-second readers took %s: they ran one after the other", took)
+	}
+}

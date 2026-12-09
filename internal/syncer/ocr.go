@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -143,19 +144,10 @@ func (s *Syncer) OCR(ctx context.Context, userID int64) (done int, err error) {
 			if err != nil {
 				return done, err
 			}
-			for _, b := range bodies {
-				t, ok := byUID[b.UID]
-				if !ok {
-					continue
-				}
-				n, err := s.ocrMessage(ctx, pool, t.contentID, b.Raw)
-				done += n
-				if n > 0 && done/50 != (done-n)/50 {
-					s.cfg.Log.Info("OCR progress", "user", userID, "attachments", done)
-				}
-				if err != nil {
-					return done, err
-				}
+			n, err := s.ocrBodies(ctx, pool, userID, bodies, byUID, done)
+			done += n
+			if err != nil {
+				return done, err
 			}
 		}
 	}
@@ -270,4 +262,42 @@ func storeOCR(ctx context.Context, pool *pgxpool.Pool, id int64, idx int, res ex
 		}
 	}
 	return tx.Commit(ctx)
+}
+
+// ocrBodies reads the waiting attachments of the fetched messages, a few messages at a time (Config.OCRParallel): each reader
+// is one process on one thread, so the pod's other cores would otherwise be idle. It returns how many attachments were finished
+// and the first error. already is how many were finished before, for the progress line.
+func (s *Syncer) ocrBodies(ctx context.Context, pool *pgxpool.Pool, userID int64, bodies []imap.Body, byUID map[uint32]ocrTarget, already int) (int, error) {
+	workers := max(1, s.cfg.OCRParallel)
+	var (
+		mu       sync.Mutex
+		total    int
+		firstErr error
+		wg       sync.WaitGroup
+	)
+	sem := make(chan struct{}, workers)
+	for _, b := range bodies {
+		t, ok := byUID[b.UID]
+		if !ok {
+			continue
+		}
+		sem <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer func() { <-sem; wg.Done() }()
+			n, err := s.ocrMessage(ctx, pool, t.contentID, b.Raw)
+			mu.Lock()
+			defer mu.Unlock()
+			before := already + total
+			total += n
+			if n > 0 && (already+total)/50 != before/50 {
+				s.cfg.Log.Info("OCR progress", "user", userID, "attachments", already+total)
+			}
+			if err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}()
+	}
+	wg.Wait()
+	return total, firstErr
 }

@@ -72,9 +72,12 @@ type Config struct {
 	// unless FRK_TESSERACT and FRK_PDFTOPPM give their paths.
 	OCR string `koanf:"ocr"`
 	// OCRLang is tesseract's language, or several joined with +, such as eng+nld+fra. Each needs its data file installed.
-	OCRLang   string `koanf:"ocr_lang"`
-	Tesseract string `koanf:"tesseract"`
-	PdfToPPM  string `koanf:"pdftoppm"`
+	OCRLang string `koanf:"ocr_lang"`
+	// OCRParallel is how many messages the OCR job reads at once, each with one tesseract on one thread. Size it to the cores
+	// the worker may use.
+	OCRParallel int    `koanf:"ocr_parallel"`
+	Tesseract   string `koanf:"tesseract"`
+	PdfToPPM    string `koanf:"pdftoppm"`
 
 	// Each user's data lives in a database of their own (ISO-1). UserDBPrefix starts the names of those databases and
 	// roles; it keeps installations that share a Postgres server apart. UserDBRevokeShared also closes the server's
@@ -126,6 +129,7 @@ var defaults = map[string]any{
 	"watch_folder":    "INBOX",
 	"ocr":             "auto",
 	"ocr_lang":        "eng",
+	"ocr_parallel":    2,
 	"userdb_template": "template0",
 
 	"auth_rate_limit_rps":   0.5,

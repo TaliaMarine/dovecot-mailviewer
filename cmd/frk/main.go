@@ -248,7 +248,7 @@ func serve() error {
 	jo := jobs.Options{Log: log, Roles: cfg.HasRole}
 	var sy *syncer.Syncer
 	if mailSvc != nil {
-		sy = syncer.New(users, syncer.FromSessions(mailSvc.Background), syncer.Config{Log: log, Extractor: extract.New(cfg.PdfToText), OCR: ocrFor(cfg)})
+		sy = syncer.New(users, syncer.FromSessions(mailSvc.Background), syncer.Config{Log: log, Extractor: extract.New(cfg.PdfToText), OCR: ocrFor(cfg), OCRParallel: cfg.OCRParallel})
 		sy.Install(&jo, db.New(pool), log)
 	}
 	jobClient, err = jobs.NewClient(pool, jo)

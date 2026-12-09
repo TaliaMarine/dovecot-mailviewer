@@ -83,6 +83,8 @@ type Config struct {
 	ExtractWorkers int
 	// OCR reads pictures and scanned PDFs. Nil turns OCR off: those attachments stay "waiting for OCR".
 	OCR *extract.OCR
+	// OCRParallel is how many messages the OCR job reads at once. Default 2.
+	OCRParallel int
 }
 
 // Syncer mirrors mailboxes. It is safe for concurrent use.
@@ -99,6 +101,9 @@ func New(users *userdb.Manager, conn Connector, cfg Config) *Syncer {
 	}
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
+	}
+	if cfg.OCRParallel <= 0 {
+		cfg.OCRParallel = 2
 	}
 	if cfg.ExtractWorkers <= 0 {
 		cfg.ExtractWorkers = 4
