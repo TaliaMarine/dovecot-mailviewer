@@ -3,6 +3,10 @@ package extract
 import (
 	"bytes"
 	"context"
+	"image"
+	_ "image/gif"  // the formats whose size can be read without decoding the picture
+	_ "image/jpeg" //
+	_ "image/png"  //
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -88,6 +92,9 @@ func (o *OCR) Text(ctx context.Context, filename, contentType string, data []byt
 		if ext == "" {
 			return Result{Note: NoteNoExtractor}
 		}
+		if tooSmallToRead(data) {
+			return Result{Note: NoteTooSmall}
+		}
 		path := filepath.Join(dir, "in"+ext)
 		if err := os.WriteFile(path, data, 0o600); err != nil {
 			return Result{Note: NoteOCRFailed}
@@ -136,6 +143,24 @@ func (o *OCR) Text(ctx context.Context, filename, contentType string, data []byt
 		res.Note = NoteOCRNothing
 	}
 	return res
+}
+
+// MinPixels and MinSide say how small a picture is when it cannot hold text worth reading: a signature's logo, a social icon,
+// a banner strip. A page scanned at 150 dpi is over two million pixels and a photo of a receipt over a million; these are
+// measured on the picture itself, which a file's size or name cannot say.
+const (
+	MinPixels = 60_000
+	MinSide   = 80
+)
+
+// tooSmallToRead reports whether the picture's size is known and below the limits. A picture whose size cannot be read here
+// (TIFF, BMP, or a damaged file) is left to the OCR to judge.
+func tooSmallToRead(data []byte) bool {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return false
+	}
+	return cfg.Width*cfg.Height < MinPixels || min(cfg.Width, cfg.Height) < MinSide
 }
 
 // failure is the result of a tool that did not finish: it ran out of time, or failed.

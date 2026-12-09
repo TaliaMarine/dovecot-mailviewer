@@ -174,3 +174,31 @@ func TestWithoutTesseractThereIsNoOCR(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func pngOf(t *testing.T, w, h int) []byte {
+	t.Helper()
+	img := image.NewGray(image.Rect(0, 0, w, h))
+	for i := range img.Pix {
+		img.Pix[i] = 255
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	return append(b.Bytes(), make([]byte, MinPicture)...)
+}
+
+// A signature's logo or an icon cannot hold text worth reading, and reading it costs seconds: it is skipped, by its real size,
+// without starting the reader.
+func TestAPictureTooSmallToHoldTextIsNotRead(t *testing.T) {
+	o := &OCR{Tesseract: "/nonexistent/tesseract"} // starting it would fail with "OCR failed"
+	for name, wh := range map[string][2]int{"a logo": {200, 60}, "an icon": {32, 32}, "a thin banner": {900, 40}} {
+		if got := o.Text(context.Background(), "x.png", "image/png", pngOf(t, wh[0], wh[1])); got.Note != NoteTooSmall {
+			t.Errorf("%s (%dx%d): %+v", name, wh[0], wh[1], got)
+		}
+	}
+	// A page is read: the reader is started, which here cannot work and says so.
+	if got := o.Text(context.Background(), "scan.png", "image/png", pngOf(t, 900, 1200)); got.Note == NoteTooSmall {
+		t.Errorf("a full page was skipped: %+v", got)
+	}
+}
