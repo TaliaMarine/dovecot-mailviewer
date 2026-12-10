@@ -35,6 +35,11 @@ web:
   resources:
     requests: {cpu: 50m, memory: 96Mi}
     limits: {cpu: 500m, memory: 256Mi}
+# Exports (docs/spec/09): selections of mail written to files by the web pod, kept for ttl, and downloaded through the app.
+export:
+  size: 5Gi          # the room for the files: the biggest export plus the ones kept
+  ttl: 72h
+  maxMessages: 50000 # the most messages one export may hold; there is no whole-mailbox export
 worker:
   # One instance: it holds the IMAP connections and runs the one OCR at a time.
   resources:

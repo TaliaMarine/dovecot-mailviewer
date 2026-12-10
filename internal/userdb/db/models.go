@@ -90,6 +90,23 @@ type ContentTag struct {
 	CreatedAt time.Time
 }
 
+type Export struct {
+	ID         int64
+	Format     string
+	Selection  []byte
+	State      string
+	Total      int32
+	Done       int32
+	Missing    int32
+	Filename   *string
+	StoredName *string
+	SizeBytes  *int64
+	Error      *string
+	CreatedAt  time.Time
+	FinishedAt *time.Time
+	ExpiresAt  time.Time
+}
+
 type IgnoreRule struct {
 	ID        int64
 	Name      string

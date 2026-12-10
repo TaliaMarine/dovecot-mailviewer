@@ -25,6 +25,8 @@ const (
 	RoleAPI       = "api"
 	RoleWorker    = "worker"
 	RoleScheduler = "scheduler"
+	// RoleExport writes the exports. It runs in the same process as the api, which serves the files it writes.
+	RoleExport = "export"
 )
 
 // Config is the validated runtime configuration.
@@ -32,7 +34,7 @@ type Config struct {
 	HTTPAddr      string   `koanf:"http_addr"`
 	LogLevel      string   `koanf:"log_level"`
 	LogFormat     string   `koanf:"log_format"` // json | text
-	Roles         []string `koanf:"roles"`      // api, worker, scheduler ("all" expands to every role)
+	Roles         []string `koanf:"roles"`      // api, worker, scheduler, export ("all" expands to every role)
 	DatabaseURL   string   `koanf:"database_url"`
 	MasterKeyFile string   `koanf:"master_key_file"`
 	// MasterKeyPreviousFiles lists earlier master keys (comma-separated paths), only while a rotation is under way:
@@ -73,6 +75,13 @@ type Config struct {
 	OCR string `koanf:"ocr"`
 	// OCRLang is tesseract's language, or several joined with +, such as eng+nld+fra. Each needs its data file installed.
 	OCRLang string `koanf:"ocr_lang"`
+	// ExportDir is where exports are written, for the instance that runs the export role. It must be writable, and be there
+	// for as long as an export is to be downloadable. Empty uses a folder in the system's temporary directory.
+	ExportDir string `koanf:"export_dir"`
+	// ExportTTL is how long an export is kept. ExportMax is the most messages one export may hold (there is no whole-mailbox
+	// export, docs/spec/09 §3).
+	ExportTTL time.Duration `koanf:"export_ttl"`
+	ExportMax int           `koanf:"export_max_messages"`
 	// OCRParallel is how many messages the OCR job reads at once, each with one tesseract on one thread. Size it to the cores
 	// the worker may use.
 	OCRParallel int    `koanf:"ocr_parallel"`
@@ -126,11 +135,13 @@ var defaults = map[string]any{
 	"session_absolute_timeout": "168h",
 	"groups_recheck":           "15m",
 
-	"watch_folder":    "INBOX",
-	"ocr":             "auto",
-	"ocr_lang":        "eng",
-	"ocr_parallel":    2,
-	"userdb_template": "template0",
+	"watch_folder":        "INBOX",
+	"ocr":                 "auto",
+	"ocr_lang":            "eng",
+	"ocr_parallel":        2,
+	"export_ttl":          "72h",
+	"export_max_messages": 50000,
+	"userdb_template":     "template0",
 
 	"auth_rate_limit_rps":   0.5,
 	"auth_rate_limit_burst": 10,
@@ -221,7 +232,7 @@ func splitList(s string) []string {
 		}
 	}
 	if slices.Contains(out, "all") {
-		return []string{RoleAPI, RoleWorker, RoleScheduler}
+		return []string{RoleAPI, RoleWorker, RoleScheduler, RoleExport}
 	}
 	return out
 }
@@ -243,10 +254,10 @@ func (c Config) Validate() error {
 		errs = append(errs, fmt.Errorf("FRK_LOG_FORMAT %q must be json or text", c.LogFormat))
 	}
 	if len(c.Roles) == 0 {
-		errs = append(errs, errors.New("FRK_ROLES must name at least one of api, worker, scheduler, all"))
+		errs = append(errs, errors.New("FRK_ROLES must name at least one of api, worker, scheduler, export, all"))
 	}
 	for _, r := range c.Roles {
-		if r != RoleAPI && r != RoleWorker && r != RoleScheduler {
+		if r != RoleAPI && r != RoleWorker && r != RoleScheduler && r != RoleExport {
 			errs = append(errs, fmt.Errorf("FRK_ROLES: unknown role %q", r))
 		}
 	}

@@ -12,6 +12,8 @@ import FrkUserMenu from '@/components/frk/FrkUserMenu.vue'
 import LiveFacetRail from '@/components/frk/LiveFacetRail.vue'
 import LiveLensDialog from '@/components/frk/LiveLensDialog.vue'
 import LiveLensList from '@/components/frk/LiveLensList.vue'
+import LiveExportDialog from '@/components/frk/LiveExportDialog.vue'
+import LiveExportList from '@/components/frk/LiveExportList.vue'
 import LiveTagDialog from '@/components/frk/LiveTagDialog.vue'
 import LiveTagList from '@/components/frk/LiveTagList.vue'
 import LiveReader from '@/components/frk/LiveReader.vue'
@@ -24,6 +26,7 @@ import { useBoxSize } from '@/composables/useBoxSize'
 import { useLiveMail, type LiveRow } from '@/composables/useLiveMail'
 import { useIgnore } from '@/composables/useIgnore'
 import { useLenses, type Lens, type LensTemplate } from '@/composables/useLenses'
+import { useExports, type Export } from '@/composables/useExports'
 import { tagQuery, useTags, type Batch, type Tag } from '@/composables/useTags'
 import { useSearch } from '@/composables/useSearch'
 import type { QueryChip, SearchGroup } from '@/composables/useSearch'
@@ -46,12 +49,14 @@ const searchBox = ref<InstanceType<typeof LiveSearchBox>>()
 const ig = useIgnore()
 const lensState = useLenses()
 const tagState = useTags()
+const exportState = useExports()
 // Top-level refs, so the template unwraps them.
 const lensList = lensState.lenses
 const suggestForBox = createSuggester(api, () => lensState.lenses.value.map((l) => l.name))
 const lensTemplates = lensState.templates
 const lensDialog = ref<InstanceType<typeof LiveLensDialog>>()
 const tagDialog = ref<InstanceType<typeof LiveTagDialog>>()
+const exportDialog = ref<InstanceType<typeof LiveExportDialog>>()
 const tagNote = ref<{ text: string; id: number | null } | null>(null)
 let lensTimer = 0
 const ruleDialog = ref<InstanceType<typeof LiveRuleDialog>>()
@@ -214,6 +219,17 @@ function tagResults() {
   const n = search.total.value
   tagDialog.value?.show({ label: `the ${fmtCount(n)} ${n === 1 ? 'message' : 'messages'} that match this search`, selection: { query: search.query.value } })
 }
+function exportResults() {
+  const n = search.total.value
+  exportDialog.value?.show({ label: `the ${fmtCount(n)} ${n === 1 ? 'message' : 'messages'} that match this search`, selection: { query: search.query.value } })
+}
+function exportStarted() {
+  sidebarOpen.value = true // the export is in the sidebar, where its progress shows
+}
+async function removeExport(x: Export) {
+  await exportState.remove(x.id)
+}
+
 function tagOpen() {
   const id = readerContentId.value
   if (id) tagDialog.value?.show({ label: 'this message', selection: { ids: [id] } })
@@ -404,6 +420,7 @@ onMounted(async () => {
   void ig.loadRules()
   void lensState.load()
   void tagState.load()
+  void exportState.load()
   void lensState.loadTemplates()
   // Counts change as mail arrives: they are read again now and then. (Live updates come with the watcher.)
   lensTimer = window.setInterval(() => void lensState.load(), 60_000)
@@ -493,6 +510,7 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
             @add-template="addTemplate"
           />
           <LiveTagList :tags="tagState.tags.value" :query="search.query.value" @open="openTag" />
+          <LiveExportList :exports="exportState.exports.value" @remove="removeExport" />
           <div class="sidemain">
             <LiveFacetRail
               v-if="searchActive"
@@ -525,6 +543,7 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
               @add-template="addTemplate"
             />
             <LiveTagList :tags="tagState.tags.value" :query="search.query.value" @open="openTag" />
+            <LiveExportList :exports="exportState.exports.value" @remove="removeExport" />
             <div class="sidemain">
               <LiveFacetRail
                 v-if="searchActive"
@@ -560,6 +579,7 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
               Save as a lens
             </button>
             <button v-if="searchActive && !ignoredView && search.hits.value.length > 0" type="button" class="link-btn" @click="tagResults">Tag these…</button>
+            <button v-if="searchActive && !ignoredView && search.hits.value.length > 0" type="button" class="link-btn" @click="exportResults">Export these…</button>
             <button
               v-if="searchActive && !ignoredView && search.hits.value.length > 0"
               type="button"
@@ -642,6 +662,7 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
         <LiveRuleDialog ref="ruleDialog" :ignore="ig" @created="ruleMade" />
         <LiveLensDialog ref="lensDialog" :lenses="lensState" />
         <LiveTagDialog ref="tagDialog" :tags="tagState" @applied="tagged" />
+        <LiveExportDialog ref="exportDialog" :exports="exportState" @started="exportStarted" />
 
         <section v-if="!smAndDown" class="readerpane" aria-label="Reader">
           <LiveReader :message="mail.message.value" :loading="mail.loadingMessage.value" :error="mail.messageError.value" :image-error="mail.imageError.value" :show-back="false" :hidden="readerHidden" :hidden-by="readerHiddenBy" :ignore-error="ig.error.value" :read="readerRead" :thread-id="readerThread" :can-tag="!!readerContentId" :tags="readerTags" @tag="tagOpen" @show-thread="showThread" @toggle-read="toggleReadOpen" @ignore="ignoreOpen" @restore="showOpen" @load-images="mail.loadImages()" @trust-sender="(a) => mail.setSenderTrusted(a, true)" @forget-sender="(a) => mail.setSenderTrusted(a, false)" />

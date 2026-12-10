@@ -29,7 +29,11 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args: ["serve"]
           env:
-            - {name: FRK_ROLES, value: api}
+            # The web pod also writes the exports (role export) and serves them, so the files are on its own disk.
+            - {name: FRK_ROLES, value: "api,export"}
+            - {name: FRK_EXPORT_DIR, value: /exports}
+            - {name: FRK_EXPORT_TTL, value: {{ .Values.export.ttl | quote }}}
+            - {name: FRK_EXPORT_MAX_MESSAGES, value: {{ .Values.export.maxMessages | quote }}}
             {{- include "franking.env" . | nindent 12 }}
           ports:
             - {name: http, containerPort: 8080}
@@ -52,5 +56,9 @@ spec:
             capabilities: {drop: [ALL]}
           volumeMounts:
             {{- include "franking.mounts" . | nindent 12 }}
+            - {name: exports, mountPath: /exports}
       volumes:
         {{- include "franking.volumes" . | nindent 8 }}
+        # Exports are kept for a few days and can be written again, so a scratch volume will do; a restart of the pod loses them.
+        - name: exports
+          emptyDir: {sizeLimit: {{ .Values.export.size | quote }}}

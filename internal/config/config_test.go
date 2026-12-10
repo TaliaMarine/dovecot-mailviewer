@@ -16,7 +16,7 @@ func TestDefaults(t *testing.T) {
 	if c.HTTPAddr != ":8080" || c.LogFormat != "json" {
 		t.Fatalf("unexpected defaults: %+v", c)
 	}
-	if !slices.Equal(c.Roles, []string{RoleAPI, RoleWorker, RoleScheduler}) {
+	if !slices.Equal(c.Roles, []string{RoleAPI, RoleWorker, RoleScheduler, RoleExport}) {
 		t.Fatalf("roles = %v", c.Roles)
 	}
 }

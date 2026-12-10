@@ -127,6 +127,43 @@ func (s *Service) selectionSQL(ctx context.Context, userID int64, sel Selection)
 	return sql, args, nil
 }
 
+// ErrSelectionTooLarge means a selection matches more messages than the caller allows.
+var ErrSelectionTooLarge = errors.New("search: the selection is larger than allowed")
+
+// SelectionIDs returns the ids of the messages a selection matches, oldest first, for jobs that go through them in order. A
+// selection of more than max messages is refused with ErrSelectionTooLarge, without being read in full.
+func (s *Service) SelectionIDs(ctx context.Context, userID int64, sel Selection, max int) ([]int64, error) {
+	pool, err := s.Users.For(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	selSQL, args, err := s.selectionSQL(ctx, userID, sel)
+	if err != nil {
+		return nil, err
+	}
+	args = append(args, max+1)
+	rows, err := pool.Query(ctx, fmt.Sprintf("select s.id from (%s) s join contents c on c.id = s.id order by c.received_at, c.id limit $%d", selSQL, len(args)), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(ids) > max {
+		return nil, ErrSelectionTooLarge
+	}
+	return ids, nil
+}
+
 // preferredCopy picks the copy of a message that is shown: the one in the inbox if there is one, else the newest.
 const preferredCopy = `join lateral (select m.name as mailbox from message_locations l join mailboxes m on m.id = l.mailbox_id
   where l.content_id = c.id and l.expunged_at is null and not m.excluded order by m.name = 'INBOX' desc, l.internal_date desc limit 1) loc on true`

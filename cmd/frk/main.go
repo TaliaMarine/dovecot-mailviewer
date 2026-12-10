@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -217,6 +218,7 @@ func serve() error {
 	var ignoreSvc api.IgnoreService
 	var lensSvc api.LensService
 	var tagSvc api.TagService
+	var exportSvc api.ExportService
 	var readSvc api.ReadService
 	if cfg.HasRole(config.RoleAPI) || cfg.HasRole(config.RoleWorker) {
 		if cfg.IMAPAddr == "" {
@@ -251,12 +253,35 @@ func serve() error {
 	if mailSvc != nil {
 		sy = syncer.New(users, syncer.FromSessions(mailSvc.Background), syncer.Config{Log: log, Extractor: extract.New(cfg.PdfToText), OCR: ocrFor(cfg), OCRParallel: cfg.OCRParallel})
 		sy.Install(&jo, db.New(pool), log)
+		// Exports are written, and served, by the process that runs the export role: the files are on its disk.
+		if cfg.HasRole(config.RoleAPI) || cfg.HasRole(config.RoleExport) {
+			dir := cfg.ExportDir
+			if dir == "" {
+				dir = filepath.Join(os.TempDir(), "frk-exports")
+			}
+			ex := &syncer.Exports{
+				Sy: sy, Dir: dir, TTL: cfg.ExportTTL, Max: cfg.ExportMax, Log: log,
+				Enqueue: func(ctx context.Context, userID, exportID int64) error {
+					return syncer.EnqueueExport(jobClient)(ctx, userID, exportID)
+				},
+			}
+			if err := ex.Open(); err != nil {
+				return fmt.Errorf("export directory %s: %w", dir, err)
+			}
+			defer ex.Close()
+			if cfg.HasRole(config.RoleExport) {
+				ex.InstallExport(&jo)
+			}
+			if authSvc != nil {
+				exportSvc = ex
+			}
+		}
 	}
 	jobClient, err = jobs.NewClient(pool, jo)
 	if err != nil {
 		return err
 	}
-	if cfg.HasRole(config.RoleWorker) {
+	if cfg.HasRole(config.RoleWorker) || cfg.HasRole(config.RoleExport) {
 		if err := jobClient.Start(ctx); err != nil {
 			return fmt.Errorf("start workers: %w", err)
 		}
@@ -266,7 +291,7 @@ func serve() error {
 			_ = jobClient.Stop(c)
 		}()
 		// The watch: new mail in INBOX reaches the index within seconds (04 §3). Workers only: it queues the passes.
-		if sy != nil && mailSvc != nil {
+		if cfg.HasRole(config.RoleWorker) && sy != nil && mailSvc != nil {
 			w := &syncer.Watcher{
 				Folder: cfg.WatchFolder, // empty: the watch is off, and Run returns at once
 				Dial:   watchDial{mailSvc},
@@ -312,6 +337,7 @@ func serve() error {
 			Ignore:         ignoreSvc,
 			Lenses:         lensSvc,
 			Tags:           tagSvc,
+			Exports:        exportSvc,
 			Read:           readSvc,
 			Limiter:        httpx.NewLimiter(cfg.RateLimitRPS, cfg.RateLimitBurst),
 			AuthLimiter:    authLimiter, // sign-in is rare: a script hammering it is not a person

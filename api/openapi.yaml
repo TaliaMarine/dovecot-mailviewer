@@ -398,6 +398,118 @@ components:
           format: uri
           type: string
       type: object
+    Export:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/Export.json
+          format: uri
+          readOnly: true
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        done:
+          description: Messages written so far.
+          format: int64
+          type: integer
+        error:
+          description: Why it failed, when it did.
+          type: string
+        expires_at:
+          description: After this the file is gone.
+          format: date-time
+          type: string
+        filename:
+          description: What the file is called when downloaded. Set once it is done.
+          type: string
+        finished_at:
+          format: date-time
+          type: string
+        format:
+          enum:
+            - eml-zip
+            - mbox
+            - csv
+            - json
+          type: string
+        id:
+          format: int64
+          type: integer
+        missing:
+          description: Messages that could not be fetched, because the mail server no longer has them. They are not in the file.
+          format: int64
+          type: integer
+        selection:
+          $ref: "#/components/schemas/BulkSelection"
+        size_bytes:
+          format: int64
+          type: integer
+        state:
+          enum:
+            - queued
+            - running
+            - done
+            - failed
+          type: string
+        total:
+          description: Messages in the selection when the job started.
+          format: int64
+          type: integer
+      required:
+        - id
+        - format
+        - selection
+        - state
+        - total
+        - done
+        - missing
+        - created_at
+        - expires_at
+      type: object
+    ExportCreateInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/ExportCreateInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        format:
+          description: "eml-zip: one .eml per message in a zip, byte for byte what the server holds. mbox: one mboxrd file. csv and json: the metadata only."
+          enum:
+            - eml-zip
+            - mbox
+            - csv
+            - json
+          type: string
+        selection:
+          $ref: "#/components/schemas/BulkSelection"
+      required:
+        - selection
+        - format
+      type: object
+    ExportListOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/ExportListOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        exports:
+          items:
+            $ref: "#/components/schemas/Export"
+          type: array
+      required:
+        - exports
+      type: object
     FacetMailbox:
       additionalProperties: false
       properties:
@@ -1742,6 +1854,161 @@ paths:
       summary: Connect (or reconnect) the Dovecot mailbox
       tags:
         - mailbox
+  /exports:
+    get:
+      operationId: list-exports
+      parameters:
+        - explode: false
+          in: query
+          name: limit
+          schema:
+            default: 20
+            format: int64
+            maximum: 100
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExportListOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: The most recent exports, newest first
+      tags:
+        - export
+    post:
+      description: "Queues a job. Poll GET /exports/{id} until it is done, then download it. A selection is a search, a tag, a lens or a list of messages: there is no whole-mailbox export. The file is kept for a few days."
+      operationId: create-export
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExportCreateInputBody"
+        required: true
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Export"
+          description: Accepted
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Write a selection of messages to a file
+      tags:
+        - export
+  /exports/{id}:
+    delete:
+      operationId: delete-export
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Delete an export and its file
+      tags:
+        - export
+    get:
+      operationId: get-export
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Export"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: One export, with how far it has got
+      tags:
+        - export
+  /exports/{id}/download:
+    get:
+      description: Always an attachment, never displayed by the browser, and never sniffed.
+      operationId: download-export
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/octet-stream: {}
+          description: The file
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+            Content-Disposition:
+              schema:
+                type: string
+            Content-Length:
+              schema:
+                type: string
+            Content-Type:
+              schema:
+                type: string
+            X-Content-Type-Options:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Download a finished export
+      tags:
+        - export
   /ignore/messages/{id}:
     delete:
       description: Takes the message's manual ignore away. If a rule still matches it, the restore is an exception, which the rule does not undo.

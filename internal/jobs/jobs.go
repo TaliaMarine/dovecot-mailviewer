@@ -47,6 +47,10 @@ type Options struct {
 	Queues map[string]river.QueueConfig
 	// Periodic adds jobs that are inserted on a schedule, on instances that run the scheduler.
 	Periodic []*river.PeriodicJob
+	// ExportWorkers and ExportQueues are the jobs that write exports, on instances that run the export role. They are kept apart
+	// from Workers and Queues because the file an export writes is served by the instance that wrote it.
+	ExportWorkers func(*river.Workers)
+	ExportQueues  map[string]river.QueueConfig
 }
 
 // NewClient builds a River client for this instance's roles. It does not start it.
@@ -54,17 +58,28 @@ func NewClient(pool *pgxpool.Pool, o Options) (*river.Client[pgx.Tx], error) {
 	// A job that runs longer than RescueStuckJobsAfter is taken for dead and run again, so it must be longer than the longest
 	// job (syncer.LongJob, 12 hours); River's default of one hour would run a long first pass twice at once.
 	cfg := &river.Config{Logger: o.Log, RescueStuckJobsAfter: 13 * time.Hour}
-	if o.Roles(config.RoleWorker) {
+	if o.Roles(config.RoleWorker) || o.Roles(config.RoleExport) {
 		workers := river.NewWorkers()
 		river.AddWorker(workers, &heartbeatWorker{log: o.Log})
-		if o.Workers != nil {
-			o.Workers(workers)
+		cfg.Queues = map[string]river.QueueConfig{}
+		if o.Roles(config.RoleWorker) {
+			if o.Workers != nil {
+				o.Workers(workers)
+			}
+			cfg.Queues[river.QueueDefault] = river.QueueConfig{MaxWorkers: 10}
+			for name, q := range o.Queues {
+				cfg.Queues[name] = q
+			}
+		}
+		if o.Roles(config.RoleExport) && o.ExportWorkers != nil {
+			o.ExportWorkers(workers)
+			for name, q := range o.ExportQueues {
+				cfg.Queues[name] = q
+			}
 		}
 		cfg.Workers = workers
-		cfg.Queues = map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 10}}
-		for name, q := range o.Queues {
-			cfg.Queues[name] = q
-		}
+	}
+	if o.Roles(config.RoleWorker) {
 		if o.Roles(config.RoleScheduler) {
 			every := o.HeartbeatEvery
 			if every == 0 {

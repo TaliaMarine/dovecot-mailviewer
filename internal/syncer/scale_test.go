@@ -3,7 +3,9 @@ package syncer
 import (
 	"context"
 	"os"
+	"runtime"
 	"sort"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -199,5 +201,48 @@ group by 1 order by 1`)
 	t.Logf("UNDO of %d took %s", applied.Changed, time.Since(start).Round(time.Millisecond))
 	if after := snapshot(); after != before {
 		t.Errorf("undo must restore the exact previous state: %s before, %s after", before, after)
+	}
+
+	// An MBOX of every message streams with constant memory (docs/spec/20, P3: 50,000 messages, under 100 MB of growth).
+	exp := &Exports{Sy: f.sy, Dir: t.TempDir(), Max: 100_000}
+	exp.Enqueue = func(ctx context.Context, userID, id int64) error { return exp.Run(ctx, userID, id) }
+	if err := exp.Open(); err != nil {
+		t.Fatal(err)
+	}
+	defer exp.Close()
+	runtime.GC()
+	var base runtime.MemStats
+	runtime.ReadMemStats(&base)
+	var peak atomic.Uint64
+	stop := make(chan struct{})
+	sampled := make(chan struct{})
+	go func() {
+		defer close(sampled)
+		for {
+			var m runtime.MemStats
+			runtime.ReadMemStats(&m)
+			for cur := peak.Load(); m.HeapAlloc > cur && !peak.CompareAndSwap(cur, m.HeapAlloc); cur = peak.Load() {
+			}
+			select {
+			case <-stop:
+				return
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+	}()
+	start = time.Now()
+	x, err := exp.Create(ctx, f.uid, search.Selection{Query: "after:2000-01-01"}, "mbox")
+	close(stop)
+	<-sampled
+	if err != nil {
+		t.Fatal(err)
+	}
+	growth := (float64(peak.Load()) - float64(base.HeapAlloc)) / (1 << 20)
+	t.Logf("EXPORT mbox of %d messages (%d MB) in %s; the heap grew by at most %.0f MB; the bar is under 100 MB", x.Done, x.Size>>20, time.Since(start).Round(time.Millisecond), growth)
+	if x.State != "done" || x.Done < 50_000 {
+		t.Errorf("the export: %+v", x)
+	}
+	if growth > 100 {
+		t.Errorf("the heap grew by %.0f MB while writing the export: it must stream", growth)
 	}
 }

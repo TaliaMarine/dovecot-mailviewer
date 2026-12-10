@@ -63,6 +63,14 @@ person stops at "unwrap data key". Recovery is to erase that person's stored sec
 typed again. If that is acceptable, nothing about the key needs backing up; if it is not, copy the key out of the Secret
 (`kubectl get secret <release>-master-key -o jsonpath='{.data.master\.key}' | base64 -d`) into your secret store.
 
+## Exports
+
+The web pod runs the `export` role beside the `api` role (`FRK_ROLES=api,export`): it fetches the messages of an export from the
+mail server, writes the file under `FRK_EXPORT_DIR` (`/exports`, a scratch volume of `export.size`), and serves the download
+itself, so the file has to be on the disk of the pod that serves it. Files are kept for `export.ttl` (72 hours) and a restart of
+the pod loses them; the person can write them again. `export.maxMessages` is the most messages one export may hold. Keep the
+`export` role in the same process as `api`.
+
 ## Measuring search quality in the cluster
 
 The gate of docs/spec/05 §8 runs in the worker pod, which has the database URL and the master key already:

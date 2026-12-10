@@ -49,6 +49,8 @@ type Options struct {
 	Lenses LensService
 	// Tags are the person's own labels, and the bulk actions that apply them. Nil leaves the endpoints out.
 	Tags TagService
+	// Exports write selections of messages to files. Nil leaves the endpoints out.
+	Exports ExportService
 	// Read is the app's own read state. Nil leaves the endpoints out.
 	Read ReadService
 	Log  *slog.Logger
@@ -162,6 +164,9 @@ func New(mux *http.ServeMux, b Build, opt Options) huma.API {
 	}
 	if opt.Tags != nil || opt.MailDocOnly {
 		registerTags(api, opt.Tags, log)
+	}
+	if opt.Exports != nil || opt.MailDocOnly {
+		registerExports(api, opt.Exports, log)
 	}
 	if opt.Read != nil || opt.MailDocOnly {
 		registerRead(api, opt.Read, log)
