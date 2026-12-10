@@ -145,6 +145,7 @@ type SearchHit struct {
 	SnippetParts   []SnippetPart `json:"snippet_parts,omitempty" doc:"The snippet cut at the words searched for, when some of them are in the text (or in the attachments' text). Its text is the snippet."`
 	SubjectParts   []SnippetPart `json:"subject_parts,omitempty" doc:"The subject cut at the words searched for, when some of them are in it."`
 	Tags           []string      `json:"tags,omitempty" doc:"The names of the person's tags on the message."`
+	HasNote        bool          `json:"has_note,omitempty" doc:"The person wrote a note on the message."`
 	HasAttachments bool          `json:"has_attachments"`
 	Mailbox        string        `json:"mailbox" example:"INBOX" doc:"The folder to open the message from."`
 	UID            uint32        `json:"uid" doc:"The message's UID in that folder."`
@@ -200,7 +201,7 @@ func registerSearch(api huma.API, svc SearchService, log *slog.Logger) {
 		for _, h := range hits {
 			out.Body.Hits = append(out.Body.Hits, SearchHit{
 				ID: h.ID, Subject: h.Subject, From: SearchPerson{Name: h.FromName, Address: h.FromAddr}, SentAt: h.SentAt,
-				ReceivedAt: h.ReceivedAt, Snippet: h.Snippet, SnippetParts: partsOf(h.SnippetParts), SubjectParts: partsOf(h.SubjectParts), Tags: h.Tags, HasAttachments: h.HasAttachments, Mailbox: h.Mailbox,
+				ReceivedAt: h.ReceivedAt, Snippet: h.Snippet, SnippetParts: partsOf(h.SnippetParts), SubjectParts: partsOf(h.SubjectParts), Tags: h.Tags, HasNote: h.HasNote, HasAttachments: h.HasAttachments, Mailbox: h.Mailbox,
 				UID: h.UID, Rank: h.Rank, GroupCount: h.GroupCount,
 				MessageID: mailbox.EncodeID(h.Mailbox, h.UIDValidity, h.UID),
 				Seen:      h.Seen, Read: h.Read, ThreadID: h.ThreadID, Flagged: h.Flagged, Answered: h.Answered,

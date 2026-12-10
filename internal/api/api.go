@@ -51,6 +51,8 @@ type Options struct {
 	Tags TagService
 	// Exports write selections of messages to files. Nil leaves the endpoints out.
 	Exports ExportService
+	// Notes are the person's private notes on messages. Nil leaves the endpoints out.
+	Notes NoteService
 	// Read is the app's own read state. Nil leaves the endpoints out.
 	Read ReadService
 	Log  *slog.Logger
@@ -164,6 +166,9 @@ func New(mux *http.ServeMux, b Build, opt Options) huma.API {
 	}
 	if opt.Tags != nil || opt.MailDocOnly {
 		registerTags(api, opt.Tags, log)
+	}
+	if opt.Notes != nil || opt.MailDocOnly {
+		registerNotes(api, opt.Notes, log)
 	}
 	if opt.Exports != nil || opt.MailDocOnly {
 		registerExports(api, opt.Exports, log)

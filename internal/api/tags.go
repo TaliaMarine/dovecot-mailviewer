@@ -30,7 +30,7 @@ type TagService interface {
 type Tag struct {
 	ID        int64     `json:"id"`
 	Name      string    `json:"name" doc:"Up to 64 characters. A slash nests it for display: Clients/Acme. Search with tag:name, or tag:Clients/* for a whole branch."`
-	Color     string    `json:"color,omitempty" doc:"A CSS colour, when the tag has one."`
+	Color     string    `json:"color,omitempty" doc:"One of the theme's ten hues, as hue-1 to hue-10, when the tag has one."`
 	Count     int       `json:"count" doc:"Messages that carry it."`
 	CreatedAt time.Time `json:"created_at"`
 }
@@ -50,7 +50,7 @@ type tagOutput struct{ Body Tag }
 type tagCreateInput struct {
 	Body struct {
 		Name  string `json:"name" minLength:"1" maxLength:"64"`
-		Color string `json:"color,omitempty" maxLength:"32" doc:"A CSS colour, written as the browser reads it."`
+		Color string `json:"color,omitempty" maxLength:"16" doc:"hue-1 to hue-10, or none."`
 	}
 }
 
@@ -58,7 +58,7 @@ type tagPatchInput struct {
 	ID   int64 `path:"id" minimum:"1"`
 	Body struct {
 		Name  *string `json:"name,omitempty" minLength:"1" maxLength:"64"`
-		Color *string `json:"color,omitempty" maxLength:"32" doc:"Empty takes the colour away."`
+		Color *string `json:"color,omitempty" maxLength:"16" doc:"hue-1 to hue-10. Empty takes the colour away."`
 	}
 }
 
@@ -167,6 +167,8 @@ func registerTags(api huma.API, svc TagService, log *slog.Logger) {
 			return qerr
 		}
 		switch {
+		case errors.Is(err, search.ErrTagColor):
+			return huma.Error400BadRequest("A tag colour is one of the ten hues of the theme, hue-1 to hue-10.")
 		case errors.Is(err, search.ErrTagName):
 			return huma.Error400BadRequest("Give the tag a name of 1 to 64 characters, without control characters.")
 		case errors.Is(err, search.ErrTagExists):

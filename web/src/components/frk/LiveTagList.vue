@@ -1,20 +1,23 @@
 <script setup lang="ts">
 // The person's tags in the sidebar (docs/spec/06 §1), each with how many messages carry it. Choosing one searches for it.
-import { tagQuery, type Tag } from '@/composables/useTags'
+import { tagColor, tagQuery, type Tag } from '@/composables/useTags'
 
 defineProps<{ tags: readonly Tag[]; query: string }>()
-const emit = defineEmits<{ open: [tag: Tag] }>()
+const emit = defineEmits<{ open: [tag: Tag]; manage: [] }>()
 const fmt = (n: number) => n.toLocaleString('en')
 const same = (a: string, b: string) => a.trim() === b.trim()
 </script>
 
 <template>
   <nav v-if="tags.length" class="tags" aria-label="Tags">
-    <h2>Tags</h2>
+    <div class="head">
+      <h2>Tags</h2>
+      <button type="button" class="manage" @click="emit('manage')">Manage</button>
+    </div>
     <ul>
       <li v-for="t in tags" :key="t.id">
         <button type="button" class="open" :aria-current="same(tagQuery(t.name), query) ? 'true' : undefined" :title="`Search for ${tagQuery(t.name)}`" @click="emit('open', t)">
-          <span class="dot" :style="t.color ? { background: t.color } : undefined" aria-hidden="true" />
+          <span class="dot" :style="{ background: tagColor(t.color) }" aria-hidden="true" />
           <span class="name">{{ t.name }}</span>
           <span class="n tnum">{{ fmt(t.count) }}</span>
         </button>
@@ -27,11 +30,29 @@ const same = (a: string, b: string) => a.trim() === b.trim()
 .tags {
   padding: 4px 8px 0;
 }
-h2 {
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
   margin: 12px 8px 4px;
+}
+h2 {
+  margin: 0;
   font-size: 12px;
   font-weight: 600;
   color: var(--frk-ink-muted);
+}
+.manage {
+  all: unset;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--frk-registered);
+  text-decoration: underline;
+  padding: 2px 4px;
+}
+.manage:focus-visible {
+  outline: 2px solid var(--frk-registered);
+  outline-offset: 1px;
 }
 ul {
   list-style: none;

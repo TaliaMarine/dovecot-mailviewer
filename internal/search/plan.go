@@ -467,6 +467,8 @@ func (c *compiler) field(n *query.Field) (string, error) {
 		return c.lens(n)
 	case "tag":
 		return c.tag(n)
+	case "note":
+		return fmt.Sprintf("exists (select 1 from notes nt where nt.content_id = c.id and nt.body ilike %s)", c.arg("%"+escapeLike(n.Value)+"%")), nil
 	case "thread":
 		id, err := strconv.ParseInt(n.Value, 10, 64)
 		if err != nil || id <= 0 {
@@ -702,10 +704,13 @@ func (c *compiler) has(n *query.Field) (string, error) {
 	if v == "attachment" {
 		return "c.has_attachments", nil
 	}
+	if v == "note" {
+		return "exists (select 1 from notes nt where nt.content_id = c.id)", nil
+	}
 	if cond, ok := attachmentKinds[v]; ok {
 		return "exists (select 1 from attachments at where at.content_id = c.id and " + cond + ")", nil
 	}
-	return "", &query.Error{At: n.At, Msg: "has: knows attachment, pdf, image, docx and xlsx"}
+	return "", &query.Error{At: n.At, Msg: "has: knows attachment, note, pdf, image, docx and xlsx"}
 }
 
 // globToLike turns a file name pattern into an ILIKE pattern: * is any run of characters and ? is one. A name with

@@ -3,6 +3,7 @@ package search
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -28,6 +29,24 @@ var (
 
 // MaxTagName is how long a tag's name may be, in characters.
 const MaxTagName = 64
+
+// ErrTagColor means the colour is not one of the ten the theme has (hue-1 to hue-10).
+var ErrTagColor = errors.New("search: a tag colour is hue-1 to hue-10, or none")
+
+// cleanTagColor checks a colour: one of the theme's ten hues, by slot, or none. Colours are slots, not values, so that a tag
+// keeps its hue in both themes.
+func cleanTagColor(c string) (string, error) {
+	c = strings.TrimSpace(c)
+	if c == "" {
+		return "", nil
+	}
+	for i := 1; i <= 10; i++ {
+		if c == "hue-"+strconv.Itoa(i) {
+			return c, nil
+		}
+	}
+	return "", ErrTagColor
+}
 
 // TagInfo is a tag with how many messages carry it.
 type TagInfo struct {
@@ -88,6 +107,10 @@ func (s *Service) CreateTag(ctx context.Context, userID int64, name, color strin
 	if err != nil {
 		return TagInfo{}, err
 	}
+	color, err = cleanTagColor(color)
+	if err != nil {
+		return TagInfo{}, err
+	}
 	pool, err := s.Users.For(ctx, userID)
 	if err != nil {
 		return TagInfo{}, err
@@ -106,6 +129,13 @@ func (s *Service) UpdateTag(ctx context.Context, userID, id int64, name, color *
 	pool, err := s.Users.For(ctx, userID)
 	if err != nil {
 		return TagInfo{}, err
+	}
+	if color != nil {
+		c, err := cleanTagColor(*color)
+		if err != nil {
+			return TagInfo{}, err
+		}
+		color = &c
 	}
 	var newName *string
 	if name != nil {
@@ -173,8 +203,25 @@ from content_tags ct join tags t on t.id = ct.tag_id where ct.content_id = any($
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	noted, err := pool.Query(ctx, `select content_id from notes where content_id = any($1::bigint[])`, ids)
+	if err != nil {
+		return err
+	}
+	defer noted.Close()
+	hasNote := map[int64]bool{}
+	for noted.Next() {
+		var id int64
+		if err := noted.Scan(&id); err != nil {
+			return err
+		}
+		hasNote[id] = true
+	}
+	if err := noted.Err(); err != nil {
+		return err
+	}
 	for i := range hits {
 		hits[i].Tags = byID[hits[i].ID]
+		hits[i].HasNote = hasNote[hits[i].ID]
 	}
 	return nil
 }

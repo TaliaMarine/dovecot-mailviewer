@@ -226,7 +226,7 @@ func TestWhatIsNotAvailableYetIsRefusedWithItsPlace(t *testing.T) {
 		msg  string
 	}{
 		{"budget cat:done", 8, "the cat: search is not available yet"},
-		{"has:calendar", 1, "has: knows attachment, pdf, image, docx and xlsx"},
+		{"has:calendar", 1, "has: knows attachment, note, pdf, image, docx and xlsx"},
 		{"frm:alice", 1, "this field is not known"},
 		{"budget AND size:5", 12, "size: start with > or <"},
 		{"after:yesterday", 1, "after: write a date"},

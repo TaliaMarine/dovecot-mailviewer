@@ -42,6 +42,8 @@ type Deps struct {
 	Tags api.TagService
 	// Exports write selections of messages to files. Nil leaves the endpoints out.
 	Exports api.ExportService
+	// Notes are the person's private notes on messages. Nil leaves the endpoints out.
+	Notes api.NoteService
 	// Read is the app's own read state. Nil leaves the endpoints out.
 	Read api.ReadService
 	// Limiter throttles requests per client address. Nil disables it.
@@ -80,7 +82,7 @@ func NewHandler(d Deps) http.Handler {
 	})
 	mux.Handle("GET /metrics", promhttp.HandlerFor(d.Telemetry.Registry, promhttp.HandlerOpts{}))
 
-	api.New(mux, d.Build, api.Options{Auth: d.Auth, Mail: d.Mail, Sync: d.Sync, Search: d.Search, Ignore: d.Ignore, Lenses: d.Lenses, Tags: d.Tags, Exports: d.Exports, Read: d.Read, Log: d.Log})
+	api.New(mux, d.Build, api.Options{Auth: d.Auth, Mail: d.Mail, Sync: d.Sync, Search: d.Search, Ignore: d.Ignore, Lenses: d.Lenses, Tags: d.Tags, Exports: d.Exports, Notes: d.Notes, Read: d.Read, Log: d.Log})
 	if d.Auth != nil {
 		var wrap func(http.Handler) http.Handler
 		if d.AuthLimiter != nil {

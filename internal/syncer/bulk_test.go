@@ -68,8 +68,8 @@ func TestTagNamesAreCheckedAndUnique(t *testing.T) {
 			t.Errorf("%q must be refused: %v", bad, err)
 		}
 	}
-	got, err := svc.UpdateTag(ctx, f.uid, f.tag("Old").ID, strp("New name"), strp("#aabbcc"))
-	if err != nil || got.Name != "New name" || got.Color != "#aabbcc" {
+	got, err := svc.UpdateTag(ctx, f.uid, f.tag("Old").ID, strp("New name"), strp("hue-2"))
+	if err != nil || got.Name != "New name" || got.Color != "hue-2" {
 		t.Fatalf("%+v %v", got, err)
 	}
 	if _, err := svc.UpdateTag(ctx, f.uid, got.ID, strp("2026 TAXES"), nil); !errors.Is(err, search.ErrTagExists) {

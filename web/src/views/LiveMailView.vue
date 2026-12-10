@@ -14,7 +14,9 @@ import LiveLensDialog from '@/components/frk/LiveLensDialog.vue'
 import LiveLensList from '@/components/frk/LiveLensList.vue'
 import LiveExportDialog from '@/components/frk/LiveExportDialog.vue'
 import LiveExportList from '@/components/frk/LiveExportList.vue'
+import LiveNote from '@/components/frk/LiveNote.vue'
 import LiveTagDialog from '@/components/frk/LiveTagDialog.vue'
+import LiveTagManager from '@/components/frk/LiveTagManager.vue'
 import LiveTagList from '@/components/frk/LiveTagList.vue'
 import LiveReader from '@/components/frk/LiveReader.vue'
 import LiveRuleDialog from '@/components/frk/LiveRuleDialog.vue'
@@ -56,6 +58,7 @@ const suggestForBox = createSuggester(api, () => lensState.lenses.value.map((l) 
 const lensTemplates = lensState.templates
 const lensDialog = ref<InstanceType<typeof LiveLensDialog>>()
 const tagDialog = ref<InstanceType<typeof LiveTagDialog>>()
+const tagManager = ref<InstanceType<typeof LiveTagManager>>()
 const exportDialog = ref<InstanceType<typeof LiveExportDialog>>()
 const tagNote = ref<{ text: string; id: number | null } | null>(null)
 let lensTimer = 0
@@ -249,6 +252,15 @@ async function undoTag() {
   const back = await tagState.undo(id)
   tagNote.value = back ? { text: 'Undone.', id: null } : null
   if (back && searchActive.value) await search.run(search.query.value)
+}
+/** Tags were renamed, recoloured or deleted: the results and the lists show them as they are now. */
+async function tagsChanged() {
+  await tagState.load()
+  if (searchActive.value) await search.run(search.query.value)
+}
+/** A note was written or taken away: the rows of the results show a note mark, so they are read again. */
+async function noteChanged() {
+  if (searchActive.value) await search.run(search.query.value)
 }
 function openTag(t: Tag) {
   return facet(() => search.run(tagQuery(t.name)))
@@ -509,7 +521,7 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
             @remove="removeLens"
             @add-template="addTemplate"
           />
-          <LiveTagList :tags="tagState.tags.value" :query="search.query.value" @open="openTag" />
+          <LiveTagList :tags="tagState.tags.value" :query="search.query.value" @open="openTag" @manage="tagManager?.show()" />
           <LiveExportList :exports="exportState.exports.value" @remove="removeExport" />
           <div class="sidemain">
             <LiveFacetRail
@@ -542,7 +554,7 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
               @remove="removeLens"
               @add-template="addTemplate"
             />
-            <LiveTagList :tags="tagState.tags.value" :query="search.query.value" @open="openTag" />
+            <LiveTagList :tags="tagState.tags.value" :query="search.query.value" @open="openTag" @manage="tagManager?.show()" />
             <LiveExportList :exports="exportState.exports.value" @remove="removeExport" />
             <div class="sidemain">
               <LiveFacetRail
@@ -662,13 +674,18 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
         <LiveRuleDialog ref="ruleDialog" :ignore="ig" @created="ruleMade" />
         <LiveLensDialog ref="lensDialog" :lenses="lensState" />
         <LiveTagDialog ref="tagDialog" :tags="tagState" @applied="tagged" />
+        <LiveTagManager ref="tagManager" :tags="tagState" @changed="tagsChanged" />
         <LiveExportDialog ref="exportDialog" :exports="exportState" @started="exportStarted" />
 
         <section v-if="!smAndDown" class="readerpane" aria-label="Reader">
-          <LiveReader :message="mail.message.value" :loading="mail.loadingMessage.value" :error="mail.messageError.value" :image-error="mail.imageError.value" :show-back="false" :hidden="readerHidden" :hidden-by="readerHiddenBy" :ignore-error="ig.error.value" :read="readerRead" :thread-id="readerThread" :can-tag="!!readerContentId" :tags="readerTags" @tag="tagOpen" @show-thread="showThread" @toggle-read="toggleReadOpen" @ignore="ignoreOpen" @restore="showOpen" @load-images="mail.loadImages()" @trust-sender="(a) => mail.setSenderTrusted(a, true)" @forget-sender="(a) => mail.setSenderTrusted(a, false)" />
+          <LiveReader :message="mail.message.value" :loading="mail.loadingMessage.value" :error="mail.messageError.value" :image-error="mail.imageError.value" :show-back="false" :hidden="readerHidden" :hidden-by="readerHiddenBy" :ignore-error="ig.error.value" :read="readerRead" :thread-id="readerThread" :can-tag="!!readerContentId" :tags="readerTags" @tag="tagOpen" @show-thread="showThread" @toggle-read="toggleReadOpen" @ignore="ignoreOpen" @restore="showOpen" @load-images="mail.loadImages()" @trust-sender="(a) => mail.setSenderTrusted(a, true)" @forget-sender="(a) => mail.setSenderTrusted(a, false)">
+            <template #note><LiveNote :message-id="mail.selectedId.value" @changed="noteChanged" /></template>
+          </LiveReader>
         </section>
         <section v-else-if="readerOpen && mail.selectedId.value" class="readerpane overlay" aria-label="Reader">
-          <LiveReader :message="mail.message.value" :loading="mail.loadingMessage.value" :error="mail.messageError.value" :image-error="mail.imageError.value" :show-back="true" :hidden="readerHidden" :hidden-by="readerHiddenBy" :ignore-error="ig.error.value" :read="readerRead" :thread-id="readerThread" :can-tag="!!readerContentId" :tags="readerTags" @tag="tagOpen" @show-thread="showThread" @toggle-read="toggleReadOpen" @back="readerOpen = false" @ignore="ignoreOpen" @restore="showOpen" @load-images="mail.loadImages()" @trust-sender="(a) => mail.setSenderTrusted(a, true)" @forget-sender="(a) => mail.setSenderTrusted(a, false)" />
+          <LiveReader :message="mail.message.value" :loading="mail.loadingMessage.value" :error="mail.messageError.value" :image-error="mail.imageError.value" :show-back="true" :hidden="readerHidden" :hidden-by="readerHiddenBy" :ignore-error="ig.error.value" :read="readerRead" :thread-id="readerThread" :can-tag="!!readerContentId" :tags="readerTags" @tag="tagOpen" @show-thread="showThread" @toggle-read="toggleReadOpen" @back="readerOpen = false" @ignore="ignoreOpen" @restore="showOpen" @load-images="mail.loadImages()" @trust-sender="(a) => mail.setSenderTrusted(a, true)" @forget-sender="(a) => mail.setSenderTrusted(a, false)">
+            <template #note><LiveNote :message-id="mail.selectedId.value" @changed="noteChanged" /></template>
+          </LiveReader>
         </section>
       </main>
     </div>

@@ -20,6 +20,8 @@ export interface ListRow {
   groupCount?: number
   /** The names of the person's tags on the message, when a search said so. */
   tags?: readonly string[]
+  /** The person wrote a note on the message, when a search said so. */
+  hasNote?: boolean
   /** The message's id in the index, which bulk actions select by, when a search said so. */
   contentId?: number
   /** epoch milliseconds */

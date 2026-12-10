@@ -2,7 +2,7 @@
 // Custom virtual list with fixed row heights per density (12 §4). Only the visible window is in the DOM.
 import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue'
 import { useBoxSize } from '@/composables/useBoxSize'
-import { mdiPaperclip } from '@mdi/js'
+import { mdiNoteTextOutline, mdiPaperclip } from '@mdi/js'
 import { NOW } from '@/prototype/data'
 import type { Density } from '@/stores/mail'
 import MarkedText from './MarkedText.vue'
@@ -132,6 +132,7 @@ function label(m: T): string {
             </div>
             <div class="l2">
               <span class="snip"><MarkedText :text="m.snippet" :parts="m.snippetParts" /></span>
+              <span v-if="m.hasNote" class="note" title="You wrote a note on this message"><svg viewBox="0 0 24 24" role="img" aria-label="Has a note"><path :d="mdiNoteTextOutline" /></svg></span>
               <span v-if="m.tags?.length" class="tags"><span v-for="t in m.tags" :key="t" class="tag">{{ t }}</span></span>
             </div>
           </div>
@@ -240,6 +241,17 @@ function label(m: T): string {
 }
 .compact .from {
   width: 150px;
+}
+.note {
+  flex: none;
+  margin-left: 8px;
+  color: var(--frk-pending);
+}
+.note svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+  vertical-align: -2px;
 }
 .tags {
   display: inline-flex;

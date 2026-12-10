@@ -54,6 +54,8 @@ type Hit struct {
 	SubjectParts, SnippetParts []Part
 	// Tags are the names of the person's tags on the message.
 	Tags []string
+	// HasNote says the person wrote a note on the message.
+	HasNote bool
 }
 
 // Service searches the indexes of users.

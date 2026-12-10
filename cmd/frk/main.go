@@ -219,6 +219,7 @@ func serve() error {
 	var lensSvc api.LensService
 	var tagSvc api.TagService
 	var exportSvc api.ExportService
+	var noteSvc api.NoteService
 	var readSvc api.ReadService
 	if cfg.HasRole(config.RoleAPI) || cfg.HasRole(config.RoleWorker) {
 		if cfg.IMAPAddr == "" {
@@ -309,7 +310,7 @@ func serve() error {
 	}
 	if authSvc != nil {
 		ss := &search.Service{Users: users}
-		searchSvc, ignoreSvc, lensSvc, readSvc, tagSvc = ss, ss, ss, ss, ss
+		searchSvc, ignoreSvc, lensSvc, readSvc, tagSvc, noteSvc = ss, ss, ss, ss, ss, ss
 	}
 
 	var web *webui.Handler
@@ -338,6 +339,7 @@ func serve() error {
 			Lenses:         lensSvc,
 			Tags:           tagSvc,
 			Exports:        exportSvc,
+			Notes:          noteSvc,
 			Read:           readSvc,
 			Limiter:        httpx.NewLimiter(cfg.RateLimitRPS, cfg.RateLimitBurst),
 			AuthLimiter:    authLimiter, // sign-in is rare: a script hammering it is not a person

@@ -16,6 +16,16 @@ export const CONFIRM_OVER = 1000
 /** The search that lists the messages with a tag. */
 export const tagQuery = (name: string): string => `tag:${quoteValue(name)}`
 
+/** The ten hues a tag may have, by slot (the theme's categorical set), in the order the theme has them. */
+export const TAG_COLORS: { id: string; label: string }[] = [
+  { id: 'hue-1', label: 'Blue' }, { id: 'hue-2', label: 'Orange' }, { id: 'hue-3', label: 'Green' }, { id: 'hue-4', label: 'Purple' },
+  { id: 'hue-5', label: 'Olive' }, { id: 'hue-6', label: 'Teal' }, { id: 'hue-7', label: 'Pink' }, { id: 'hue-8', label: 'Slate' },
+  { id: 'hue-9', label: 'Lime' }, { id: 'hue-10', label: 'Brown' },
+]
+
+/** The CSS colour of a tag's hue, or undefined for a tag with none. */
+export const tagColor = (color?: string): string | undefined => (color && /^hue-\d+$/.test(color) ? `var(--frk-${color})` : undefined)
+
 /**
  * The person's tags and the bulk actions that apply them (docs/spec/06, 12 §7). An action is staged first, with a preview;
  * applying it says how far the selection drifted; an applied one can be undone. The mail server is never involved.
@@ -55,6 +65,23 @@ export function useTags(client: Api = defaultApi) {
       return made
     }
     return null
+  }
+
+  /** Renames a tag or changes its colour ("" takes it away). Resolves to the tag, or null with the reason in `error`. */
+  async function update(id: number, change: { name?: string; color?: string }): Promise<Tag | null> {
+    const made = await call<Tag>(() => client.PATCH('/tags/{id}', { params: { path: { id } }, body: change }))
+    if (made && made !== true) {
+      await load()
+      return made
+    }
+    return null
+  }
+
+  /** Deletes a tag, which takes it off every message. */
+  async function remove(id: number): Promise<boolean> {
+    const ok = await call(() => client.DELETE('/tags/{id}', { params: { path: { id } } }))
+    await load()
+    return ok !== null
   }
 
   /** Stages an action on a selection. A staging that is no longer the latest is dropped. */
@@ -98,5 +125,5 @@ export function useTags(client: Api = defaultApi) {
     error.value = null
   }
 
-  return { tags, error, staged, staging, load, create, stage, apply, undo, discard, clearError }
+  return { tags, error, staged, staging, load, create, update, remove, stage, apply, undo, discard, clearError }
 }

@@ -1022,6 +1022,43 @@ components:
         - name
         - build
       type: object
+    Note:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/Note.json
+          format: uri
+          readOnly: true
+          type: string
+        text:
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+      required:
+        - text
+        - updated_at
+      type: object
+    NotePutInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/NotePutInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        text:
+          description: "The note. It stays in the app: nothing is written to the mail server."
+          maxLength: 20000
+          minLength: 1
+          type: string
+      required:
+        - text
+      type: object
     ParseOutputBody:
       additionalProperties: false
       properties:
@@ -1239,6 +1276,9 @@ components:
           format: int64
           type: integer
         has_attachments:
+          type: boolean
+        has_note:
+          description: The person wrote a note on the message.
           type: boolean
         id:
           description: The message in the index. Stable across folders, moves and rebuilds.
@@ -1511,7 +1551,7 @@ components:
           readOnly: true
           type: string
         color:
-          description: A CSS colour, when the tag has one.
+          description: One of the theme's ten hues, as hue-1 to hue-10, when the tag has one.
           type: string
         count:
           description: Messages that carry it.
@@ -1543,8 +1583,8 @@ components:
           readOnly: true
           type: string
         color:
-          description: A CSS colour, written as the browser reads it.
-          maxLength: 32
+          description: hue-1 to hue-10, or none.
+          maxLength: 16
           type: string
         name:
           maxLength: 64
@@ -1564,8 +1604,8 @@ components:
           readOnly: true
           type: string
         color:
-          description: Empty takes the colour away.
-          maxLength: 32
+          description: hue-1 to hue-10. Empty takes the colour away.
+          maxLength: 16
           type: string
         name:
           maxLength: 64
@@ -2681,6 +2721,93 @@ paths:
       summary: Download one attachment
       tags:
         - mailbox
+  /messages/{id}/note:
+    delete:
+      operationId: delete-note
+      parameters:
+        - description: The id of the message, as the search results and the folder list give it.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The id of the message, as the search results and the folder list give it.
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Delete the note on a message
+      tags:
+        - tags
+    get:
+      description: 404 when the message has none, or is not in the index yet.
+      operationId: get-note
+      parameters:
+        - description: The id of the message, as the search results and the folder list give it.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The id of the message, as the search results and the folder list give it.
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Note"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: The note on a message
+      tags:
+        - tags
+    put:
+      description: Makes the note or replaces it. Notes are private to the person and never written to the mail server.
+      operationId: put-note
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NotePutInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Note"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Write the note on a message
+      tags:
+        - tags
   /messages/{id}/raw:
     get:
       operationId: get-message-raw

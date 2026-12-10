@@ -96,7 +96,10 @@ export function inkMuted(t: Tokens, surface: string = t.paper): string {
 
 /** Everything the CSS needs, derived from the anchors. */
 export function cssVariables(t: Tokens): Record<string, string> {
+  // The ten hues, by slot: a tag keeps its hue in both themes (--frk-hue-1 to --frk-hue-10).
+  const hues = Object.fromEntries(categorical[t.dark ? 'sortingDark' : 'sortingLight'].map((c, i) => [`--frk-hue-${i + 1}`, c]))
   return {
+    ...hues,
     '--frk-paper': t.paper,
     '--frk-frame': t.frame,
     '--frk-ink': t.ink,

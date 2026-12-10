@@ -462,6 +462,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/messages/{id}/note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The note on a message
+         * @description 404 when the message has none, or is not in the index yet.
+         */
+        get: operations["get-note"];
+        /**
+         * Write the note on a message
+         * @description Makes the note or replaces it. Notes are private to the person and never written to the mail server.
+         */
+        put: operations["put-note"];
+        post?: never;
+        /** Delete the note on a message */
+        delete: operations["delete-note"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/messages/{id}/raw": {
         parameters: {
             query?: never;
@@ -1305,6 +1330,27 @@ export interface components {
             /** @example Franking */
             name: string;
         };
+        Note: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/Note.json
+             */
+            readonly $schema?: string;
+            text: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        NotePutInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/NotePutInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description The note. It stays in the app: nothing is written to the mail server. */
+            text: string;
+        };
         ParseOutputBody: {
             /**
              * Format: uri
@@ -1426,6 +1472,8 @@ export interface components {
              */
             group_count: number;
             has_attachments: boolean;
+            /** @description The person wrote a note on the message. */
+            has_note?: boolean;
             /**
              * Format: int64
              * @description The message in the index. Stable across folders, moves and rebuilds.
@@ -1580,7 +1628,7 @@ export interface components {
              * @example /api/v1/Tag.json
              */
             readonly $schema?: string;
-            /** @description A CSS colour, when the tag has one. */
+            /** @description One of the theme's ten hues, as hue-1 to hue-10, when the tag has one. */
             color?: string;
             /**
              * Format: int64
@@ -1601,7 +1649,7 @@ export interface components {
              * @example /api/v1/TagCreateInputBody.json
              */
             readonly $schema?: string;
-            /** @description A CSS colour, written as the browser reads it. */
+            /** @description hue-1 to hue-10, or none. */
             color?: string;
             name: string;
         };
@@ -1612,7 +1660,7 @@ export interface components {
              * @example /api/v1/TagPatchInputBody.json
              */
             readonly $schema?: string;
-            /** @description Empty takes the colour away. */
+            /** @description hue-1 to hue-10. Empty takes the colour away. */
             color?: string;
             name?: string;
         };
@@ -2868,6 +2916,103 @@ export interface operations {
             };
             /** @description Bad Gateway */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The id of the message, as the search results and the folder list give it. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Note"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "put-note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotePutInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Note"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The id of the message, as the search results and the folder list give it. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };

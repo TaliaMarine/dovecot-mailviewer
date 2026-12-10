@@ -85,6 +85,7 @@ const shown = computed(() => (props.message?.attachments ?? []).filter((a) => !a
         <span v-if="tags?.length" class="msgtags" aria-label="Tags"><span v-for="t in tags" :key="t" class="mt">{{ t }}</span></span>
         <button type="button" class="act" @click="emit('ignore')">Ignore this message</button>
       </p>
+      <slot name="note" />
       <p v-if="ignoreError" class="problem inline" role="alert">{{ describe(ignoreError) }}</p>
 
       <div v-if="message.remote_images_blocked > 0" class="notice" role="status">

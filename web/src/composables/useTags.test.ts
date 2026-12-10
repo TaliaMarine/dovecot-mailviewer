@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createApi } from '@/api/client'
-import { tagQuery, useTags } from './useTags'
+import { tagColor, tagQuery, useTags } from './useTags'
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
@@ -53,6 +53,28 @@ describe('tags and bulk actions', () => {
     expect(done).toMatchObject({ state: 'applied', changed: 27, drift: 1 })
     expect((await t.undo(5))?.state).toBe('undone')
     expect(calls.filter((c) => c === 'GET /tags')).toHaveLength(2)
+  })
+
+  it('renames and recolours a tag, and deletes one, reading the list again after each', async () => {
+    const sent: unknown[] = []
+    const { client, calls } = server((m, p, body) => {
+      if (m === 'GET' && p === '/tags') return json({ tags: [] })
+      if (m === 'PATCH' && p === '/tags/4') return sent.push(body), json({ id: 4, name: 'Taxes 2026', color: 'hue-3', count: 12, created_at: 'x' })
+      if (m === 'DELETE' && p === '/tags/4') return new Response(null, { status: 204 })
+      return undefined
+    })
+    const t = useTags(client)
+    expect((await t.update(4, { name: 'Taxes 2026', color: 'hue-3' }))?.name).toBe('Taxes 2026')
+    expect(sent).toEqual([{ name: 'Taxes 2026', color: 'hue-3' }])
+    expect(await t.remove(4)).toBe(true)
+    expect(calls).toEqual(['PATCH /tags/4', 'GET /tags', 'DELETE /tags/4', 'GET /tags'])
+  })
+
+  it('maps a hue to a CSS variable and nothing else', () => {
+    expect(tagColor('hue-3')).toBe('var(--frk-hue-3)')
+    expect(tagColor('#ff0000')).toBeUndefined()
+    expect(tagColor('')).toBeUndefined()
+    expect(tagColor(undefined)).toBeUndefined()
   })
 
   it('keeps the server’s reason when a tag cannot be made', async () => {

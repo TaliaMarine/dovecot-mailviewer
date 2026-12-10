@@ -159,6 +159,14 @@ type MessageLocation struct {
 	ExpungedAt   *time.Time
 }
 
+type Note struct {
+	ContentID int64
+	StableKey string
+	Body      string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
 type Owner struct {
 	UserID    int64
 	CreatedAt time.Time

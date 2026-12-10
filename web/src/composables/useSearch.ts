@@ -34,6 +34,7 @@ export function hitRow(h: SearchHit): LiveRow {
     snippet: h.snippet,
     ...(h.group_count > 1 ? { groupCount: h.group_count } : {}),
     ...(h.tags?.length ? { tags: h.tags } : {}),
+    ...(h.has_note ? { hasNote: true } : {}),
     contentId: h.id,
     ...(h.subject_parts?.length ? { subjectParts: h.subject_parts } : {}),
     ...(h.snippet_parts?.length ? { snippetParts: h.snippet_parts } : {}),
