@@ -22,8 +22,12 @@ const props = defineProps<{
   read?: boolean
   /** The conversation this message is in, when known: the reader offers to show all of it. */
   threadId?: number
+  /** The message can be tagged: a search showed it, so it has an id in the index. */
+  canTag?: boolean
+  /** Its tags. */
+  tags?: readonly string[]
 }>()
-const emit = defineEmits<{ back: []; loadImages: []; trustSender: [address: string]; forgetSender: [address: string]; ignore: []; restore: []; toggleRead: []; showThread: [] }>()
+const emit = defineEmits<{ back: []; loadImages: []; trustSender: [address: string]; forgetSender: [address: string]; ignore: []; restore: []; toggleRead: []; showThread: []; tag: [] }>()
 
 const { setFrame, hoverUrl, frameHeight, onLoad } = useMailFrame({ navigate: true })
 // The frame may only reach the image proxy, and only when the server proxied images in this very message.
@@ -77,6 +81,8 @@ const shown = computed(() => (props.message?.attachments ?? []).filter((a) => !a
       <p v-else class="actions">
         <button type="button" class="act" @click="emit('toggleRead')">{{ read ? 'Mark as unread' : 'Mark as read' }}</button>
         <button v-if="threadId" type="button" class="act" @click="emit('showThread')">Show the conversation</button>
+        <button v-if="canTag" type="button" class="act" title="Tag this message (l)" @click="emit('tag')">Tag…</button>
+        <span v-if="tags?.length" class="msgtags" aria-label="Tags"><span v-for="t in tags" :key="t" class="mt">{{ t }}</span></span>
         <button type="button" class="act" @click="emit('ignore')">Ignore this message</button>
       </p>
       <p v-if="ignoreError" class="problem inline" role="alert">{{ describe(ignoreError) }}</p>
@@ -208,6 +214,19 @@ h1 {
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 8px;
+}
+.msgtags {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: 4px;
+}
+.mt {
+  padding: 0 8px;
+  border: 1px solid var(--frk-hairline);
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--frk-ink-muted);
 }
 .act {
   all: unset;

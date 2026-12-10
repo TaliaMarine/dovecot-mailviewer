@@ -50,7 +50,7 @@ type tagOutput struct{ Body Tag }
 type tagCreateInput struct {
 	Body struct {
 		Name  string `json:"name" minLength:"1" maxLength:"64"`
-		Color string `json:"color,omitempty" maxLength:"32" doc:"A CSS colour such as #3366cc."`
+		Color string `json:"color,omitempty" maxLength:"32" doc:"A CSS colour, written as the browser reads it."`
 	}
 }
 

@@ -324,6 +324,18 @@ Not measured: 5,000,000 messages (decided to skip for now), and the phrase query
 | RANK-1 | Ranking keeps `ts_rank_cd` without length normalization (flag 0). Measured on the real archive with the 55-question gate (`frk eval search -rank-norm N`): 0 and 32 gave 47 of 55, 1 and 33 gave 46, 8 gave 44, 2 gave 43, 4 gave 33. Dividing by length favours short mails over long documents, and the questions are about both. | An experiment with a clear answer, kept so that nobody repeats it. |
 | OCR-6 | The OCR job reads two messages at once (`FRK_OCR_PARALLEL`, default 2), each with one tesseract on one thread, and says how far it has got every 50 attachments. | The first real archive had a few hundred scans; one at a time took hours. |
 
+## P3: tags and bulk actions
+
+| Ref | Decision | Why |
+|---|---|---|
+| TAG-1 | Tags are the person's own and live in their database; nothing is ever written to IMAP. A name is 1 to 64 characters without control characters, unique without regard to case, and a slash nests it for display. `tag:name` finds a tag and `tag:Clients/*` a whole branch. Each assignment keeps the message's `stable_key`, so it can be linked again after a rebuild of the index. Search hits carry their tags. | G-03, docs/spec/06 §1. |
+| TAG-2 | A bulk action is a batch with three steps: **stage** (`POST /bulk`: a selection and an action are counted and recorded, nothing changes), **apply** (`POST /bulk/{id}/apply`: the selection is evaluated again, so a query that matches more now reports its `drift`; one transaction, all or nothing) and **undo** (`POST /bulk/{id}/undo`, for 24 hours). The only actions are `tag.add` and `tag.remove`: there is no action that touches mail. | docs/spec/13, 12 §7. A query is a selection that stays true to what the person saw, and drift says when it did not. |
+| TAG-3 | A selection is a query (re-evaluated at apply, less `exclude_ids`) or a list of up to 10,000 ids, never both and never empty. A query selects what the search lists: the same visibility, so ignored mail is not tagged, and only messages that still have a copy in an indexed folder. | A bulk action must not reach what the search hides. |
+| TAG-4 | Undo is exact. The rows an apply changed are kept; undoing an add takes the tag off only the messages that got it from this batch, and undoing a removal gives it back with the source and the time it had. A test compares the whole table before and after. | G-03a, "undo restores the exact previous state". |
+| TAG-5 | The interface: "Tag these…" on the results of a search opens a dialog that previews how many messages would change (and how many already have the tag), five samples and where they are; a selection of more than 1,000 names its count on the button. Applying shows a notice with Undo. `l` tags the open message; the sidebar lists the tags with their counts. | docs/spec/12 §7. |
+| TAG-6 | Measured at 100,000 messages: 22,259 messages tagged in 0.6 s (the bar is 20,000 in 10 s), and undone in 14 ms with the table exactly as it was. | docs/spec/20, P3 acceptance. |
+
+
 ## What P2 leaves out on purpose
 
 These are in the P2 list of docs/spec/20-phases.md. They are not built, each for a reason that can be checked, and each says what would change the answer.

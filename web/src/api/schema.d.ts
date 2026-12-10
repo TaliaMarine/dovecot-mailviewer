@@ -1474,7 +1474,7 @@ export interface components {
              * @example /api/v1/TagCreateInputBody.json
              */
             readonly $schema?: string;
-            /** @description A CSS colour such as #3366cc. */
+            /** @description A CSS colour, written as the browser reads it. */
             color?: string;
             name: string;
         };

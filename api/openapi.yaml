@@ -1431,7 +1431,7 @@ components:
           readOnly: true
           type: string
         color:
-          description: "A CSS colour such as #3366cc."
+          description: A CSS colour, written as the browser reads it.
           maxLength: 32
           type: string
         name:

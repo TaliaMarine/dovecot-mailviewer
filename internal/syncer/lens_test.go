@@ -184,7 +184,7 @@ func TestLensNamesAndWhatTheyMayHold(t *testing.T) {
 			t.Errorf("%q: a lens of hidden mail was accepted: %v", q, err)
 		}
 	}
-	if _, err := svc.CreateLens(ctx, f.uid, "Typo", "tag:x"); err == nil {
+	if _, err := svc.CreateLens(ctx, f.uid, "Typo", "cat:x"); err == nil {
 		t.Error("a lens the planner cannot answer was accepted")
 	}
 	// A rule must not depend on a lens that can be edited somewhere else.

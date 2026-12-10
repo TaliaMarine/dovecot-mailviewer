@@ -12,6 +12,8 @@ import FrkUserMenu from '@/components/frk/FrkUserMenu.vue'
 import LiveFacetRail from '@/components/frk/LiveFacetRail.vue'
 import LiveLensDialog from '@/components/frk/LiveLensDialog.vue'
 import LiveLensList from '@/components/frk/LiveLensList.vue'
+import LiveTagDialog from '@/components/frk/LiveTagDialog.vue'
+import LiveTagList from '@/components/frk/LiveTagList.vue'
 import LiveReader from '@/components/frk/LiveReader.vue'
 import LiveRuleDialog from '@/components/frk/LiveRuleDialog.vue'
 import LiveQueryChips from '@/components/frk/LiveQueryChips.vue'
@@ -22,6 +24,7 @@ import { useBoxSize } from '@/composables/useBoxSize'
 import { useLiveMail, type LiveRow } from '@/composables/useLiveMail'
 import { useIgnore } from '@/composables/useIgnore'
 import { useLenses, type Lens, type LensTemplate } from '@/composables/useLenses'
+import { tagQuery, useTags, type Batch, type Tag } from '@/composables/useTags'
 import { useSearch } from '@/composables/useSearch'
 import type { QueryChip, SearchGroup } from '@/composables/useSearch'
 import { api } from '@/api/client'
@@ -42,11 +45,14 @@ const searchActive = search.active
 const searchBox = ref<InstanceType<typeof LiveSearchBox>>()
 const ig = useIgnore()
 const lensState = useLenses()
+const tagState = useTags()
 // Top-level refs, so the template unwraps them.
 const lensList = lensState.lenses
 const suggestForBox = createSuggester(api, () => lensState.lenses.value.map((l) => l.name))
 const lensTemplates = lensState.templates
 const lensDialog = ref<InstanceType<typeof LiveLensDialog>>()
+const tagDialog = ref<InstanceType<typeof LiveTagDialog>>()
+const tagNote = ref<{ text: string; id: number | null } | null>(null)
 let lensTimer = 0
 const ruleDialog = ref<InstanceType<typeof LiveRuleDialog>>()
 /** What the last rule change did, in words, for the person to read. */
@@ -199,6 +205,39 @@ async function addTemplate(t: LensTemplate) {
 
 /** The conversation of the open message, when the search that showed it knew it. */
 const readerThread = computed(() => search.hits.value.find((h) => h.id === mail.selectedId.value)?.threadId)
+/** The search hit the open message came from: it knows the message's id in the index and its tags. */
+const readerHit = computed(() => search.hits.value.find((h) => h.id === mail.selectedId.value))
+const readerContentId = computed(() => readerHit.value?.contentId)
+const readerTags = computed(() => readerHit.value?.tags)
+
+function tagResults() {
+  const n = search.total.value
+  tagDialog.value?.show({ label: `the ${fmtCount(n)} ${n === 1 ? 'message' : 'messages'} that match this search`, selection: { query: search.query.value } })
+}
+function tagOpen() {
+  const id = readerContentId.value
+  if (id) tagDialog.value?.show({ label: 'this message', selection: { ids: [id] } })
+}
+let tagNoteTimer = 0
+async function tagged(b: Batch) {
+  const n = fmtCount(b.changed)
+  const what = b.kind === 'tag.add' ? `Tagged ${n} ${b.changed === 1 ? 'message' : 'messages'} “${b.tag}”.` : `Took “${b.tag}” off ${n} ${b.changed === 1 ? 'message' : 'messages'}.`
+  tagNote.value = { text: b.drift ? `${what} ${fmtCount(Math.abs(b.drift))} ${b.drift > 0 ? 'more' : 'fewer'} matched than the preview said.` : what, id: b.id }
+  window.clearTimeout(tagNoteTimer)
+  tagNoteTimer = window.setTimeout(() => (tagNote.value = null), 30_000) // the undo stays possible for 24 hours in the API; the offer is for the next half minute
+  if (searchActive.value) await search.run(search.query.value)
+}
+async function undoTag() {
+  const id = tagNote.value?.id
+  if (!id) return
+  const back = await tagState.undo(id)
+  tagNote.value = back ? { text: 'Undone.', id: null } : null
+  if (back && searchActive.value) await search.run(search.query.value)
+}
+function openTag(t: Tag) {
+  return facet(() => search.run(tagQuery(t.name)))
+}
+
 function showThread() {
   const id = readerThread.value
   // A conversation is listed message by message: one row for it would hide the very messages being asked for.
@@ -329,6 +368,9 @@ function onKey(e: KeyboardEvent) {
     case 'm':
       toggleReadSelected()
       break
+    case 'l':
+      tagOpen()
+      break
     case 'Enter':
     case 'o':
       if (mail.selectedId.value) readerOpen.value = true
@@ -361,6 +403,7 @@ onMounted(async () => {
   await refreshHidden()
   void ig.loadRules()
   void lensState.load()
+  void tagState.load()
   void lensState.loadTemplates()
   // Counts change as mail arrives: they are read again now and then. (Live updates come with the watcher.)
   lensTimer = window.setInterval(() => void lensState.load(), 60_000)
@@ -449,6 +492,7 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
             @remove="removeLens"
             @add-template="addTemplate"
           />
+          <LiveTagList :tags="tagState.tags.value" :query="search.query.value" @open="openTag" />
           <div class="sidemain">
             <LiveFacetRail
               v-if="searchActive"
@@ -480,6 +524,7 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
               @remove="removeLens"
               @add-template="addTemplate"
             />
+            <LiveTagList :tags="tagState.tags.value" :query="search.query.value" @open="openTag" />
             <div class="sidemain">
               <LiveFacetRail
                 v-if="searchActive"
@@ -514,6 +559,7 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
             >
               Save as a lens
             </button>
+            <button v-if="searchActive && !ignoredView && search.hits.value.length > 0" type="button" class="link-btn" @click="tagResults">Tag these…</button>
             <button
               v-if="searchActive && !ignoredView && search.hits.value.length > 0"
               type="button"
@@ -553,6 +599,10 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
             <template v-else>Nothing is hidden.</template>
           </p>
           <p v-if="ruleNote" class="notice calm" role="status">{{ ruleNote }}</p>
+          <p v-if="tagNote" class="notice calm" role="status">
+            {{ tagNote.text }} <button v-if="tagNote.id" type="button" class="link-btn" @click="undoTag">Undo</button>
+          </p>
+          <p v-if="tagState.error.value && !tagNote" class="problem" role="alert">{{ tagState.error.value.detail || 'That did not work. Try again.' }}</p>
           <p v-if="lensState.error.value" class="problem" role="alert">{{ lensState.error.value.detail || 'That did not work. Try again.' }}</p>
           <p v-if="ig.error.value" class="problem" role="alert">{{ ig.error.value.detail || 'That did not work. Try again.' }}</p>
 
@@ -591,12 +641,13 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
 
         <LiveRuleDialog ref="ruleDialog" :ignore="ig" @created="ruleMade" />
         <LiveLensDialog ref="lensDialog" :lenses="lensState" />
+        <LiveTagDialog ref="tagDialog" :tags="tagState" @applied="tagged" />
 
         <section v-if="!smAndDown" class="readerpane" aria-label="Reader">
-          <LiveReader :message="mail.message.value" :loading="mail.loadingMessage.value" :error="mail.messageError.value" :image-error="mail.imageError.value" :show-back="false" :hidden="readerHidden" :hidden-by="readerHiddenBy" :ignore-error="ig.error.value" :read="readerRead" :thread-id="readerThread" @show-thread="showThread" @toggle-read="toggleReadOpen" @ignore="ignoreOpen" @restore="showOpen" @load-images="mail.loadImages()" @trust-sender="(a) => mail.setSenderTrusted(a, true)" @forget-sender="(a) => mail.setSenderTrusted(a, false)" />
+          <LiveReader :message="mail.message.value" :loading="mail.loadingMessage.value" :error="mail.messageError.value" :image-error="mail.imageError.value" :show-back="false" :hidden="readerHidden" :hidden-by="readerHiddenBy" :ignore-error="ig.error.value" :read="readerRead" :thread-id="readerThread" :can-tag="!!readerContentId" :tags="readerTags" @tag="tagOpen" @show-thread="showThread" @toggle-read="toggleReadOpen" @ignore="ignoreOpen" @restore="showOpen" @load-images="mail.loadImages()" @trust-sender="(a) => mail.setSenderTrusted(a, true)" @forget-sender="(a) => mail.setSenderTrusted(a, false)" />
         </section>
         <section v-else-if="readerOpen && mail.selectedId.value" class="readerpane overlay" aria-label="Reader">
-          <LiveReader :message="mail.message.value" :loading="mail.loadingMessage.value" :error="mail.messageError.value" :image-error="mail.imageError.value" :show-back="true" :hidden="readerHidden" :hidden-by="readerHiddenBy" :ignore-error="ig.error.value" :read="readerRead" :thread-id="readerThread" @show-thread="showThread" @toggle-read="toggleReadOpen" @back="readerOpen = false" @ignore="ignoreOpen" @restore="showOpen" @load-images="mail.loadImages()" @trust-sender="(a) => mail.setSenderTrusted(a, true)" @forget-sender="(a) => mail.setSenderTrusted(a, false)" />
+          <LiveReader :message="mail.message.value" :loading="mail.loadingMessage.value" :error="mail.messageError.value" :image-error="mail.imageError.value" :show-back="true" :hidden="readerHidden" :hidden-by="readerHiddenBy" :ignore-error="ig.error.value" :read="readerRead" :thread-id="readerThread" :can-tag="!!readerContentId" :tags="readerTags" @tag="tagOpen" @show-thread="showThread" @toggle-read="toggleReadOpen" @back="readerOpen = false" @ignore="ignoreOpen" @restore="showOpen" @load-images="mail.loadImages()" @trust-sender="(a) => mail.setSenderTrusted(a, true)" @forget-sender="(a) => mail.setSenderTrusted(a, false)" />
         </section>
       </main>
     </div>

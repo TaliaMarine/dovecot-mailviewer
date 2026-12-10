@@ -33,6 +33,8 @@ export function hitRow(h: SearchHit): LiveRow {
     subject: h.subject || '(no subject)',
     snippet: h.snippet,
     ...(h.group_count > 1 ? { groupCount: h.group_count } : {}),
+    ...(h.tags?.length ? { tags: h.tags } : {}),
+    contentId: h.id,
     ...(h.subject_parts?.length ? { subjectParts: h.subject_parts } : {}),
     ...(h.snippet_parts?.length ? { snippetParts: h.snippet_parts } : {}),
     date: Date.parse(h.sent_at ?? '') || Date.parse(h.received_at) || 0,

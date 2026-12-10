@@ -95,7 +95,7 @@ func TestFacetsRefuseAQueryThatDoesNotParse(t *testing.T) {
 	f := seedArchive(t)
 	ctx := context.Background()
 	for _, fn := range []func() error{
-		func() error { _, err := f.service().Facets(ctx, f.uid, "budget tag:x"); return err },
+		func() error { _, err := f.service().Facets(ctx, f.uid, "budget cat:x"); return err },
 		func() error { _, err := f.service().Histogram(ctx, f.uid, `"open`); return err },
 	} {
 		var e *query.Error

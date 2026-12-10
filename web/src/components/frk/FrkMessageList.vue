@@ -132,6 +132,7 @@ function label(m: T): string {
             </div>
             <div class="l2">
               <span class="snip"><MarkedText :text="m.snippet" :parts="m.snippetParts" /></span>
+              <span v-if="m.tags?.length" class="tags"><span v-for="t in m.tags" :key="t" class="tag">{{ t }}</span></span>
             </div>
           </div>
         </template>
@@ -239,6 +240,21 @@ function label(m: T): string {
 }
 .compact .from {
   width: 150px;
+}
+.tags {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: 8px;
+  flex: none;
+}
+.tag {
+  padding: 0 7px;
+  border: 1px solid var(--frk-hairline);
+  border-radius: 10px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--frk-ink-muted);
+  white-space: nowrap;
 }
 .grp {
   flex: none;

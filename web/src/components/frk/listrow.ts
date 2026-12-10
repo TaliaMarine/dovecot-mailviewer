@@ -18,6 +18,10 @@ export interface ListRow {
   snippetParts?: readonly TextPart[]
   /** For a row that stands for a conversation or a sender: how many of its messages match. */
   groupCount?: number
+  /** The names of the person's tags on the message, when a search said so. */
+  tags?: readonly string[]
+  /** The message's id in the index, which bulk actions select by, when a search said so. */
+  contentId?: number
   /** epoch milliseconds */
   date: number
   /** true if there is an attachment; the sample messages carry an `attachments` array instead */
