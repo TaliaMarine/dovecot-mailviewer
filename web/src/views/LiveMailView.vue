@@ -780,10 +780,11 @@ svg {
 .listhead {
   flex: none;
   display: flex;
+  flex-wrap: wrap; /* more than fits on one row: the actions wrap rather than push the pane wider */
   align-items: center;
-  gap: 12px;
-  height: 36px;
-  padding: 0 12px;
+  gap: 4px 12px;
+  min-height: 36px;
+  padding: 2px 12px;
   background: var(--frk-frame);
   border-bottom: 1px solid var(--frk-hairline);
 }

@@ -125,7 +125,7 @@ test.describe('searching the index', () => {
   })
 
   test('a query the server cannot answer says why, where it went wrong', async ({ page }) => {
-    await search(page, 'budget tag:work')
+    await search(page, 'budget cat:work')
     const alert = page.getByRole('alert')
     await expect(alert).toContainText('not available yet')
     await expect(alert).toContainText('character 8')
