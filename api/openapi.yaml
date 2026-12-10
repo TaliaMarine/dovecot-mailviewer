@@ -59,6 +59,200 @@ components:
       required:
         - version
       type: object
+    BulkActionIn:
+      additionalProperties: false
+      properties:
+        kind:
+          enum:
+            - tag.add
+            - tag.remove
+          type: string
+        tag:
+          description: The name of an existing tag.
+          maxLength: 64
+          minLength: 1
+          type: string
+      required:
+        - kind
+        - tag
+      type: object
+    BulkBatch:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/BulkBatch.json
+          format: uri
+          readOnly: true
+          type: string
+        applied_at:
+          format: date-time
+          type: string
+        by_folder:
+          description: Where the selection's messages are, when staged.
+          items:
+            $ref: "#/components/schemas/BulkFolder"
+          type: array
+        changed:
+          description: Messages the action changed, once applied.
+          format: int64
+          type: integer
+        created_at:
+          format: date-time
+          type: string
+        drift:
+          description: "Once applied: how many more messages the selection matched than the preview said. Negative for fewer."
+          format: int64
+          type: integer
+        expires_at:
+          description: Until when a staged batch can be applied, or an applied one undone (24 hours after applying).
+          format: date-time
+          type: string
+        id:
+          format: int64
+          type: integer
+        kind:
+          enum:
+            - tag.add
+            - tag.remove
+          type: string
+        matched:
+          description: Messages the selection matched when it was last counted.
+          format: int64
+          type: integer
+        samples:
+          description: Up to five of the newest messages of the selection, when staged.
+          items:
+            $ref: "#/components/schemas/BulkSample"
+          type: array
+        selection:
+          $ref: "#/components/schemas/BulkSelection"
+        state:
+          enum:
+            - staged
+            - applied
+            - undone
+          type: string
+        tag:
+          type: string
+        undone_at:
+          format: date-time
+          type: string
+        would_change:
+          description: Of those, the ones the action would change when it was staged.
+          format: int64
+          type: integer
+      required:
+        - id
+        - kind
+        - tag
+        - state
+        - selection
+        - matched
+        - would_change
+        - changed
+        - drift
+        - created_at
+        - expires_at
+        - samples
+        - by_folder
+      type: object
+    BulkFolder:
+      additionalProperties: false
+      properties:
+        count:
+          format: int64
+          type: integer
+        name:
+          type: string
+      required:
+        - name
+        - count
+      type: object
+    BulkListOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/BulkListOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        batches:
+          items:
+            $ref: "#/components/schemas/BulkBatch"
+          type: array
+      required:
+        - batches
+      type: object
+    BulkSample:
+      additionalProperties: false
+      properties:
+        from:
+          $ref: "#/components/schemas/SearchPerson"
+        id:
+          format: int64
+          type: integer
+        mailbox:
+          type: string
+        received_at:
+          format: date-time
+          type: string
+        subject:
+          type: string
+      required:
+        - id
+        - subject
+        - from
+        - received_at
+        - mailbox
+      type: object
+    BulkSelection:
+      additionalProperties: false
+      properties:
+        exclude_ids:
+          description: Messages to leave out of a query's matches.
+          items:
+            format: int64
+            type: integer
+          maxItems: 10000
+          type:
+            - array
+            - "null"
+        ids:
+          description: Or these messages, by the id of the search results.
+          items:
+            format: int64
+            type: integer
+          maxItems: 10000
+          type:
+            - array
+            - "null"
+        query:
+          description: Everything this search matches, in the search language. Re-evaluated when the batch is applied.
+          maxLength: 500
+          type: string
+      type: object
+    BulkStageInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/BulkStageInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        action:
+          $ref: "#/components/schemas/BulkActionIn"
+        selection:
+          $ref: "#/components/schemas/BulkSelection"
+      required:
+        - selection
+        - action
+      type: object
     ConnectInputBody:
       additionalProperties: false
       properties:
@@ -992,6 +1186,13 @@ components:
           type:
             - array
             - "null"
+        tags:
+          description: The names of the person's tags on the message.
+          items:
+            type: string
+          type:
+            - array
+            - "null"
         thread_id:
           description: The conversation the message is in. Search for thread:<id> to list all of it.
           format: int64
@@ -1187,6 +1388,95 @@ components:
         - indexing
         - mailboxes
       type: object
+    Tag:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/Tag.json
+          format: uri
+          readOnly: true
+          type: string
+        color:
+          description: A CSS colour, when the tag has one.
+          type: string
+        count:
+          description: Messages that carry it.
+          format: int64
+          type: integer
+        created_at:
+          format: date-time
+          type: string
+        id:
+          format: int64
+          type: integer
+        name:
+          description: "Up to 64 characters. A slash nests it for display: Clients/Acme. Search with tag:name, or tag:Clients/* for a whole branch."
+          type: string
+      required:
+        - id
+        - name
+        - count
+        - created_at
+      type: object
+    TagCreateInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/TagCreateInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        color:
+          description: "A CSS colour such as #3366cc."
+          maxLength: 32
+          type: string
+        name:
+          maxLength: 64
+          minLength: 1
+          type: string
+      required:
+        - name
+      type: object
+    TagPatchInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/TagPatchInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        color:
+          description: Empty takes the colour away.
+          maxLength: 32
+          type: string
+        name:
+          maxLength: 64
+          minLength: 1
+          type: string
+      type: object
+    TagsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/TagsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        tags:
+          items:
+            $ref: "#/components/schemas/Tag"
+          type: array
+      required:
+        - tags
+      type: object
     TemplatesOutputBody:
       additionalProperties: false
       properties:
@@ -1216,6 +1506,153 @@ info:
   version: dev
 openapi: 3.1.0
 paths:
+  /bulk:
+    get:
+      operationId: list-bulk
+      parameters:
+        - explode: false
+          in: query
+          name: limit
+          schema:
+            default: 20
+            format: int64
+            maximum: 100
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkListOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: The most recent batches, newest first
+      tags:
+        - tags
+    post:
+      description: "Counts what the action would do and records it, without doing it. Apply it with POST /bulk/{id}/apply. Actions are about the app's own tags: nothing here changes the mail server."
+      operationId: stage-bulk
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BulkStageInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkBatch"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Stage an action on a selection of messages
+      tags:
+        - tags
+  /bulk/{id}:
+    get:
+      operationId: get-bulk
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkBatch"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: One batch
+      tags:
+        - tags
+  /bulk/{id}/apply:
+    post:
+      description: The selection is evaluated again now; drift says how many more messages it matched than the preview did. All or nothing.
+      operationId: apply-bulk
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkBatch"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Apply a staged batch
+      tags:
+        - tags
+  /bulk/{id}/undo:
+    post:
+      description: Puts back exactly what the batch changed. Possible for 24 hours after it was applied.
+      operationId: undo-bulk
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkBatch"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Undo an applied batch
+      tags:
+        - tags
   /connection:
     delete:
       description: The mailbox on the server is not touched.
@@ -2436,5 +2873,113 @@ paths:
       summary: Look at the mail server again now
       tags:
         - sync
+  /tags:
+    get:
+      operationId: list-tags
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TagsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: The person's tags, with how many messages carry each
+      tags:
+        - tags
+    post:
+      description: Tags live in the app and are never written to the mail server.
+      operationId: create-tag
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TagCreateInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Tag"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Make a tag
+      tags:
+        - tags
+  /tags/{id}:
+    delete:
+      description: Takes the tag off every message. It cannot be undone.
+      operationId: delete-tag
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Delete a tag
+      tags:
+        - tags
+    patch:
+      operationId: update-tag
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TagPatchInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Tag"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Rename a tag or change its colour
+      tags:
+        - tags
 servers:
   - url: /api/v1

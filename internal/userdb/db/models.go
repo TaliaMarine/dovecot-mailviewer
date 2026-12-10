@@ -26,6 +26,28 @@ type Attachment struct {
 	TextNote  *string
 }
 
+type BulkBatch struct {
+	ID          int64
+	Kind        string
+	TagID       int64
+	Selection   []byte
+	State       string
+	Matched     int32
+	WouldChange int32
+	Changed     int32
+	CreatedAt   time.Time
+	AppliedAt   *time.Time
+	UndoneAt    *time.Time
+	ExpiresAt   time.Time
+}
+
+type BulkChange struct {
+	BatchID       int64
+	ContentID     int64
+	PrevSource    *string
+	PrevCreatedAt *time.Time
+}
+
 type Content struct {
 	ID              int64
 	StableKey       string
@@ -58,6 +80,14 @@ type Content struct {
 	AttachmentsRead bool
 	TsvNl           interface{}
 	TsvFr           interface{}
+}
+
+type ContentTag struct {
+	ContentID int64
+	TagID     int64
+	StableKey string
+	Source    string
+	CreatedAt time.Time
 }
 
 type IgnoreRule struct {
@@ -125,6 +155,13 @@ type ReadState struct {
 type Suppression struct {
 	ContentID int64
 	Kind      string
+	CreatedAt time.Time
+}
+
+type Tag struct {
+	ID        int64
+	Name      string
+	Color     *string
 	CreatedAt time.Time
 }
 

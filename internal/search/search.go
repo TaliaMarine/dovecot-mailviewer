@@ -52,6 +52,8 @@ type Hit struct {
 	// SubjectParts and SnippetParts are the subject and the snippet cut at the words searched for. Empty when none of
 	// them is in it; the plain Subject and Snippet are then all there is.
 	SubjectParts, SnippetParts []Part
+	// Tags are the names of the person's tags on the message.
+	Tags []string
 }
 
 // Service searches the indexes of users.
@@ -141,6 +143,9 @@ func (s *Service) SearchBy(ctx context.Context, userID int64, text string, limit
 		return nil, err
 	}
 	if err := highlight(ctx, pool, out, plan.Words); err != nil {
+		return nil, err
+	}
+	if err := loadTags(ctx, pool, out); err != nil {
 		return nil, err
 	}
 	// The Ignored view says why each message is hidden. Shown mail has no reasons to give.

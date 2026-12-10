@@ -38,6 +38,8 @@ type Deps struct {
 	Ignore api.IgnoreService
 	// Lenses are saved queries with live counts. Nil leaves the endpoints out.
 	Lenses api.LensService
+	// Tags and the bulk actions that apply them. Nil leaves the endpoints out.
+	Tags api.TagService
 	// Read is the app's own read state. Nil leaves the endpoints out.
 	Read api.ReadService
 	// Limiter throttles requests per client address. Nil disables it.
@@ -76,7 +78,7 @@ func NewHandler(d Deps) http.Handler {
 	})
 	mux.Handle("GET /metrics", promhttp.HandlerFor(d.Telemetry.Registry, promhttp.HandlerOpts{}))
 
-	api.New(mux, d.Build, api.Options{Auth: d.Auth, Mail: d.Mail, Sync: d.Sync, Search: d.Search, Ignore: d.Ignore, Lenses: d.Lenses, Read: d.Read, Log: d.Log})
+	api.New(mux, d.Build, api.Options{Auth: d.Auth, Mail: d.Mail, Sync: d.Sync, Search: d.Search, Ignore: d.Ignore, Lenses: d.Lenses, Tags: d.Tags, Read: d.Read, Log: d.Log})
 	if d.Auth != nil {
 		var wrap func(http.Handler) http.Handler
 		if d.AuthLimiter != nil {

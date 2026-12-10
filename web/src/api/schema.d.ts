@@ -4,6 +4,84 @@
  */
 
 export interface paths {
+    "/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The most recent batches, newest first */
+        get: operations["list-bulk"];
+        put?: never;
+        /**
+         * Stage an action on a selection of messages
+         * @description Counts what the action would do and records it, without doing it. Apply it with POST /bulk/{id}/apply. Actions are about the app's own tags: nothing here changes the mail server.
+         */
+        post: operations["stage-bulk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bulk/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One batch */
+        get: operations["get-bulk"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bulk/{id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply a staged batch
+         * @description The selection is evaluated again now; drift says how many more messages it matched than the preview did. All or nothing.
+         */
+        post: operations["apply-bulk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bulk/{id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo an applied batch
+         * @description Puts back exactly what the batch changed. Possible for 24 hours after it was applied.
+         */
+        post: operations["undo-bulk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/connection": {
         parameters: {
             query?: never;
@@ -550,6 +628,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The person's tags, with how many messages carry each */
+        get: operations["list-tags"];
+        put?: never;
+        /**
+         * Make a tag
+         * @description Tags live in the app and are never written to the mail server.
+         */
+        post: operations["create-tag"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tags/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a tag
+         * @description Takes the tag off every message. It cannot be undone.
+         */
+        delete: operations["delete-tag"];
+        options?: never;
+        head?: never;
+        /** Rename a tag or change its colour */
+        patch: operations["update-tag"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -584,6 +704,104 @@ export interface components {
             commit?: string;
             /** @description Release version, or "dev". */
             version: string;
+        };
+        BulkActionIn: {
+            /** @enum {string} */
+            kind: "tag.add" | "tag.remove";
+            /** @description The name of an existing tag. */
+            tag: string;
+        };
+        BulkBatch: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/BulkBatch.json
+             */
+            readonly $schema?: string;
+            /** Format: date-time */
+            applied_at?: string;
+            /** @description Where the selection's messages are, when staged. */
+            by_folder: components["schemas"]["BulkFolder"][];
+            /**
+             * Format: int64
+             * @description Messages the action changed, once applied.
+             */
+            changed: number;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: int64
+             * @description Once applied: how many more messages the selection matched than the preview said. Negative for fewer.
+             */
+            drift: number;
+            /**
+             * Format: date-time
+             * @description Until when a staged batch can be applied, or an applied one undone (24 hours after applying).
+             */
+            expires_at: string;
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            kind: "tag.add" | "tag.remove";
+            /**
+             * Format: int64
+             * @description Messages the selection matched when it was last counted.
+             */
+            matched: number;
+            /** @description Up to five of the newest messages of the selection, when staged. */
+            samples: components["schemas"]["BulkSample"][];
+            selection: components["schemas"]["BulkSelection"];
+            /** @enum {string} */
+            state: "staged" | "applied" | "undone";
+            tag: string;
+            /** Format: date-time */
+            undone_at?: string;
+            /**
+             * Format: int64
+             * @description Of those, the ones the action would change when it was staged.
+             */
+            would_change: number;
+        };
+        BulkFolder: {
+            /** Format: int64 */
+            count: number;
+            name: string;
+        };
+        BulkListOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/BulkListOutputBody.json
+             */
+            readonly $schema?: string;
+            batches: components["schemas"]["BulkBatch"][];
+        };
+        BulkSample: {
+            from: components["schemas"]["SearchPerson"];
+            /** Format: int64 */
+            id: number;
+            mailbox: string;
+            /** Format: date-time */
+            received_at: string;
+            subject: string;
+        };
+        BulkSelection: {
+            /** @description Messages to leave out of a query's matches. */
+            exclude_ids?: number[] | null;
+            /** @description Or these messages, by the id of the search results. */
+            ids?: number[] | null;
+            /** @description Everything this search matches, in the search language. Re-evaluated when the batch is applied. */
+            query?: string;
+        };
+        BulkStageInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/BulkStageInputBody.json
+             */
+            readonly $schema?: string;
+            action: components["schemas"]["BulkActionIn"];
+            selection: components["schemas"]["BulkSelection"];
         };
         ConnectInputBody: {
             /**
@@ -1120,6 +1338,8 @@ export interface components {
             subject: string;
             /** @description The subject cut at the words searched for, when some of them are in it. */
             subject_parts?: components["schemas"]["SnippetPart"][] | null;
+            /** @description The names of the person's tags on the message. */
+            tags?: string[] | null;
             /**
              * Format: int64
              * @description The conversation the message is in. Search for thread:<id> to list all of it.
@@ -1226,6 +1446,58 @@ export interface components {
             indexing: boolean;
             mailboxes: components["schemas"]["SyncMailbox"][];
         };
+        Tag: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/Tag.json
+             */
+            readonly $schema?: string;
+            /** @description A CSS colour, when the tag has one. */
+            color?: string;
+            /**
+             * Format: int64
+             * @description Messages that carry it.
+             */
+            count: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            id: number;
+            /** @description Up to 64 characters. A slash nests it for display: Clients/Acme. Search with tag:name, or tag:Clients/* for a whole branch. */
+            name: string;
+        };
+        TagCreateInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/TagCreateInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description A CSS colour such as #3366cc. */
+            color?: string;
+            name: string;
+        };
+        TagPatchInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/TagPatchInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Empty takes the colour away. */
+            color?: string;
+            name?: string;
+        };
+        TagsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/TagsOutputBody.json
+             */
+            readonly $schema?: string;
+            tags: components["schemas"]["Tag"][];
+        };
         TemplatesOutputBody: {
             /**
              * Format: uri
@@ -1244,6 +1516,163 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "list-bulk": {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkListOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "stage-bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkStageInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkBatch"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkBatch"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "apply-bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkBatch"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "undo-bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkBatch"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-connection": {
         parameters: {
             query?: never;
@@ -2655,6 +3084,132 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-tag": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TagCreateInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tag"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-tag": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-tag": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TagPatchInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tag"];
+                };
             };
             /** @description Error */
             default: {

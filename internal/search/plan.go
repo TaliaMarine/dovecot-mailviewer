@@ -31,7 +31,7 @@ type Plan struct {
 // notYet names the fields of the language that the data model has but nothing fills yet. They are refused with a
 // position, rather than matching nothing and looking like a search that found nothing.
 var notYet = map[string]string{
-	"bcc": "bcc:", "tag": "tag:", "cat": "cat:", "taxonomy": "taxonomy:", "bundle": "bundle:", "entity": "entity:",
+	"bcc": "bcc:", "cat": "cat:", "taxonomy": "taxonomy:", "bundle": "bundle:", "entity": "entity:",
 	"amount": "amount:", "currency": "currency:", "lang": "lang:", "case": "case:",
 	"near": "near:", "like": "like:", "dkim": "dkim:", "attachment": "attachment:",
 }
@@ -465,6 +465,8 @@ func (c *compiler) field(n *query.Field) (string, error) {
 		return c.in(n)
 	case "lens":
 		return c.lens(n)
+	case "tag":
+		return c.tag(n)
 	case "thread":
 		id, err := strconv.ParseInt(n.Value, 10, 64)
 		if err != nil || id <= 0 {
@@ -715,4 +717,31 @@ func globToLike(glob string) string {
 	p := escapeLike(glob)
 	p = strings.ReplaceAll(p, "*", "%")
 	return strings.ReplaceAll(p, "?", "_")
+}
+
+// tag matches the messages that carry a tag, by name (not case-sensitive). A name ending in /* matches the tag and everything
+// under it: tag:Clients/* is Clients and Clients/Acme (docs/spec/06 §1).
+func (c *compiler) tag(n *query.Field) (string, error) {
+	name := strings.TrimSpace(n.Value)
+	if name == "" {
+		return "", &query.Error{At: n.At, Msg: "tag: write the name of a tag"}
+	}
+	if base, ok := strings.CutSuffix(name, "/*"); ok && base != "" {
+		like := escapeLike(base) + "/%"
+		return fmt.Sprintf("exists (select 1 from content_tags ct join tags t on t.id = ct.tag_id where ct.content_id = c.id and "+
+			"(lower(t.name) = lower(%s) or t.name ilike %s))", c.arg(base), c.arg(like)), nil
+	}
+	return fmt.Sprintf("exists (select 1 from content_tags ct join tags t on t.id = ct.tag_id where ct.content_id = c.id and lower(t.name) = lower(%s))", c.arg(name)), nil
+}
+
+// compileSelection plans the messages a query selects, as one statement that returns their ids: what the search would list
+// (the same visibility, the same folders), with nothing about how to show them. Further parameters go after the returned ones.
+func compileSelection(q query.Query, now time.Time, sc scope) (string, []any, error) {
+	where, c, err := whereOf(q.Root, now, sc, viewOf(q.Root))
+	if err != nil {
+		return "", nil, err
+	}
+	sql := "select c.id from contents c where " + where + " and exists (select 1 from message_locations l join mailboxes m on m.id = l.mailbox_id " +
+		"where l.content_id = c.id and l.expunged_at is null and not m.excluded)"
+	return sql, c.args, nil
 }

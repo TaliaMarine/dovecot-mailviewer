@@ -163,4 +163,41 @@ group by 1 order by 1`)
 		t.Fatal(err)
 	}
 	t.Logf("LENSES %d lenses counted in %s (read every minute by the sidebar)", len(lenses), time.Since(s).Round(time.Millisecond))
+
+	// Tagging a big selection is staged, applied and undone through a query (docs/spec/20, P3: 20,000 messages in under 10 s,
+	// and undo restores the exact previous state).
+	if _, err := svc.CreateTag(ctx, f.uid, "Scale", ""); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := func() string {
+		var snap string
+		if err := f.pool.QueryRow(ctx, "select count(*) || ':' || coalesce(md5(string_agg(content_id::text, ',' order by content_id)), '') from content_tags").Scan(&snap); err != nil {
+			t.Fatal(err)
+		}
+		return snap
+	}
+	before := snapshot()
+	const bulkQuery = "has:attachment"
+	staged, err := svc.StageBulk(ctx, f.uid, search.Selection{Query: bulkQuery}, search.BulkAction{Kind: search.TagAdd, Tag: "Scale"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start = time.Now()
+	applied, err := svc.ApplyBulk(ctx, f.uid, staged.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tagTook := time.Since(start)
+	t.Logf("TAG %q matched %d, tagged %d in %s ; the bar is 20,000 in 10 s", bulkQuery, applied.Matched, applied.Changed, tagTook.Round(time.Millisecond))
+	if applied.Changed >= 20_000 && tagTook > 10*time.Second {
+		t.Errorf("tagging %d messages took %s: the bar is 10 s for 20,000", applied.Changed, tagTook)
+	}
+	start = time.Now()
+	if _, err := svc.UndoBulk(ctx, f.uid, staged.ID); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("UNDO of %d took %s", applied.Changed, time.Since(start).Round(time.Millisecond))
+	if after := snapshot(); after != before {
+		t.Errorf("undo must restore the exact previous state: %s before, %s after", before, after)
+	}
 }

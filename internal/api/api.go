@@ -47,6 +47,8 @@ type Options struct {
 	Ignore IgnoreService
 	// Lenses are saved queries with live counts. Nil leaves the endpoints out.
 	Lenses LensService
+	// Tags are the person's own labels, and the bulk actions that apply them. Nil leaves the endpoints out.
+	Tags TagService
 	// Read is the app's own read state. Nil leaves the endpoints out.
 	Read ReadService
 	Log  *slog.Logger
@@ -157,6 +159,9 @@ func New(mux *http.ServeMux, b Build, opt Options) huma.API {
 	}
 	if opt.Lenses != nil || opt.MailDocOnly {
 		registerLenses(api, opt.Lenses, log)
+	}
+	if opt.Tags != nil || opt.MailDocOnly {
+		registerTags(api, opt.Tags, log)
 	}
 	if opt.Read != nil || opt.MailDocOnly {
 		registerRead(api, opt.Read, log)

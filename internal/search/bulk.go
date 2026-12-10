@@ -1,0 +1,387 @@
+package search
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/search/query"
+)
+
+// Bulk actions (docs/spec/06, 12 §7, 13): a selection and an action are staged first, with a preview; applying re-evaluates
+// the selection and says how far it drifted from the preview; an applied batch can be undone for 24 hours. The rows an action
+// changed are kept, so undo puts back exactly what was there. Nothing here writes to IMAP.
+
+// Errors.
+var (
+	// ErrSelection means a selection must be a query or a list of up to MaxSelectionIDs ids, and not both.
+	ErrSelection = errors.New("search: a selection is a query or a list of ids")
+	// ErrBulkAction means the action is not one this knows.
+	ErrBulkAction = errors.New("search: unknown bulk action")
+	// ErrBatchNotFound means there is no such batch.
+	ErrBatchNotFound = errors.New("search: there is no such batch")
+	// ErrBatchState means the batch is not in a state the step needs: apply needs it staged, undo needs it applied.
+	ErrBatchState = errors.New("search: the batch is not in the right state for that")
+	// ErrBatchExpired means the batch can no longer be applied or undone.
+	ErrBatchExpired = errors.New("search: the batch has expired")
+)
+
+// Bulk limits.
+const (
+	// MaxSelectionIDs is how many ids a selection may list. A bigger selection is sent as a query.
+	MaxSelectionIDs = 10_000
+	// UndoWindow is how long an applied batch can be undone.
+	UndoWindow = 24 * time.Hour
+	// Actions.
+	TagAdd    = "tag.add"
+	TagRemove = "tag.remove"
+)
+
+// Selection is the messages an action is about: everything a query matches now (less ExcludeIDs), or a list of messages.
+type Selection struct {
+	Query      string  `json:"query,omitempty"`
+	IDs        []int64 `json:"ids,omitempty"`
+	ExcludeIDs []int64 `json:"exclude_ids,omitempty"`
+}
+
+// BulkAction is what to do to a selection.
+type BulkAction struct {
+	Kind string // TagAdd or TagRemove
+	Tag  string // the name of an existing tag
+}
+
+// Sample is one message of a preview.
+type Sample struct {
+	ID         int64
+	Subject    string
+	FromName   string
+	FromAddr   string
+	ReceivedAt time.Time
+	Mailbox    string
+}
+
+// BatchMailbox is how many messages of a selection are in a folder.
+type BatchMailbox struct {
+	Name  string
+	Count int
+}
+
+// Batch is a staged, applied or undone bulk action.
+type Batch struct {
+	ID          int64
+	Kind        string
+	Tag         string
+	State       string // staged, applied or undone
+	Selection   Selection
+	Matched     int // messages the selection matched when last counted
+	WouldChange int // of those, the ones the action would change, when it was staged
+	Changed     int // messages the action changed, once applied
+	// Drift is, once applied, how many more messages the selection matched than the preview said (it can be negative).
+	Drift     int
+	CreatedAt time.Time
+	AppliedAt *time.Time
+	UndoneAt  *time.Time
+	ExpiresAt time.Time
+	// Samples and ByMailbox describe the selection when it was staged.
+	Samples   []Sample
+	ByMailbox []BatchMailbox
+}
+
+// selectionSQL turns a selection into a statement that returns the ids, and its parameters.
+func (s *Service) selectionSQL(ctx context.Context, userID int64, sel Selection) (string, []any, error) {
+	hasQuery := strings.TrimSpace(sel.Query) != ""
+	if hasQuery == (len(sel.IDs) > 0) || len(sel.IDs) > MaxSelectionIDs {
+		return "", nil, ErrSelection
+	}
+	var sql string
+	var args []any
+	if hasQuery {
+		if len(sel.Query) > MaxQueryBytes {
+			return "", nil, errTooLong
+		}
+		q, err := query.Parse(sel.Query)
+		if err != nil {
+			return "", nil, err
+		}
+		sc, err := s.scope(ctx, userID)
+		if err != nil {
+			return "", nil, err
+		}
+		if sql, args, err = compileSelection(q, s.clock(), sc); err != nil {
+			return "", nil, err
+		}
+	} else {
+		sql = "select c.id from contents c where c.id = any($1::bigint[]) and exists (select 1 from message_locations l join mailboxes m on m.id = l.mailbox_id " +
+			"where l.content_id = c.id and l.expunged_at is null and not m.excluded)"
+		args = []any{sel.IDs}
+	}
+	if len(sel.ExcludeIDs) > 0 {
+		args = append(args, sel.ExcludeIDs)
+		sql += fmt.Sprintf(" and c.id <> all($%d::bigint[])", len(args))
+	}
+	return sql, args, nil
+}
+
+// preferredCopy picks the copy of a message that is shown: the one in the inbox if there is one, else the newest.
+const preferredCopy = `join lateral (select m.name as mailbox from message_locations l join mailboxes m on m.id = l.mailbox_id
+  where l.content_id = c.id and l.expunged_at is null and not m.excluded order by m.name = 'INBOX' desc, l.internal_date desc limit 1) loc on true`
+
+func (s *Service) tagID(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, name string) (int64, error) {
+	var id int64
+	err := q.QueryRow(ctx, `select id from tags where lower(name) = lower($1)`, strings.TrimSpace(name)).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, ErrTagNotFound
+	}
+	return id, err
+}
+
+// StageBulk counts what an action would do and records it, without doing it. The tag must exist.
+func (s *Service) StageBulk(ctx context.Context, userID int64, sel Selection, act BulkAction) (Batch, error) {
+	if act.Kind != TagAdd && act.Kind != TagRemove {
+		return Batch{}, ErrBulkAction
+	}
+	pool, err := s.Users.For(ctx, userID)
+	if err != nil {
+		return Batch{}, err
+	}
+	tagID, err := s.tagID(ctx, pool, act.Tag)
+	if err != nil {
+		return Batch{}, err
+	}
+	selSQL, args, err := s.selectionSQL(ctx, userID, sel)
+	if err != nil {
+		return Batch{}, err
+	}
+	b := Batch{Kind: act.Kind, State: "staged", Selection: sel}
+	if err := pool.QueryRow(ctx, "select count(*) from ("+selSQL+") s", args...).Scan(&b.Matched); err != nil {
+		return Batch{}, err
+	}
+	tagArgs := append(append([]any{}, args...), tagID)
+	have := "exists"
+	if act.Kind == TagAdd {
+		have = "not exists"
+	}
+	if err := pool.QueryRow(ctx, fmt.Sprintf("select count(*) from (%s) s where %s (select 1 from content_tags ct where ct.content_id = s.id and ct.tag_id = $%d)",
+		selSQL, have, len(tagArgs)), tagArgs...).Scan(&b.WouldChange); err != nil {
+		return Batch{}, err
+	}
+	rows, err := pool.Query(ctx, "select c.id, c.subject, coalesce(c.from_name, ''), coalesce(c.from_addr, ''), c.received_at, loc.mailbox from ("+selSQL+
+		") s join contents c on c.id = s.id "+preferredCopy+" order by c.received_at desc, c.id desc limit 5", args...)
+	if err != nil {
+		return Batch{}, err
+	}
+	for rows.Next() {
+		var x Sample
+		if err := rows.Scan(&x.ID, &x.Subject, &x.FromName, &x.FromAddr, &x.ReceivedAt, &x.Mailbox); err != nil {
+			rows.Close()
+			return Batch{}, err
+		}
+		b.Samples = append(b.Samples, x)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return Batch{}, err
+	}
+	rows, err = pool.Query(ctx, "select loc.mailbox, count(*) from ("+selSQL+") s join contents c on c.id = s.id "+preferredCopy+" group by 1 order by 2 desc, 1 limit 8", args...)
+	if err != nil {
+		return Batch{}, err
+	}
+	for rows.Next() {
+		var m BatchMailbox
+		if err := rows.Scan(&m.Name, &m.Count); err != nil {
+			rows.Close()
+			return Batch{}, err
+		}
+		b.ByMailbox = append(b.ByMailbox, m)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return Batch{}, err
+	}
+	raw, _ := json.Marshal(sel)
+	// Old batches are cleared as new ones are made: a week after they expired nobody can use them.
+	_, _ = pool.Exec(ctx, `delete from bulk_batches where expires_at < now() - interval '7 days'`)
+	err = pool.QueryRow(ctx, `insert into bulk_batches (kind, tag_id, selection, matched, would_change) values ($1, $2, $3, $4, $5) returning id, created_at, expires_at`,
+		act.Kind, tagID, raw, b.Matched, b.WouldChange).Scan(&b.ID, &b.CreatedAt, &b.ExpiresAt)
+	if err != nil {
+		return Batch{}, err
+	}
+	b.Tag = act.Tag
+	return b, nil
+}
+
+// batchRow is a batch as stored.
+type batchRow struct {
+	b     Batch
+	tagID int64
+	raw   []byte
+}
+
+func (s *Service) loadBatch(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, id int64, lock bool) (batchRow, error) {
+	var r batchRow
+	stmt := `select b.id, b.kind, t.name, b.tag_id, b.selection, b.state, b.matched, b.would_change, b.changed, b.created_at, b.applied_at, b.undone_at, b.expires_at
+from bulk_batches b join tags t on t.id = b.tag_id where b.id = $1`
+	if lock {
+		stmt += " for update of b"
+	}
+	err := q.QueryRow(ctx, stmt, id).Scan(&r.b.ID, &r.b.Kind, &r.b.Tag, &r.tagID, &r.raw, &r.b.State, &r.b.Matched, &r.b.WouldChange, &r.b.Changed,
+		&r.b.CreatedAt, &r.b.AppliedAt, &r.b.UndoneAt, &r.b.ExpiresAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return r, ErrBatchNotFound
+	}
+	if err == nil {
+		err = json.Unmarshal(r.raw, &r.b.Selection)
+	}
+	return r, err
+}
+
+// GetBatch returns one batch.
+func (s *Service) GetBatch(ctx context.Context, userID, id int64) (Batch, error) {
+	pool, err := s.Users.For(ctx, userID)
+	if err != nil {
+		return Batch{}, err
+	}
+	r, err := s.loadBatch(ctx, pool, id, false)
+	return r.b, err
+}
+
+// ListBatches returns the most recent batches, newest first.
+func (s *Service) ListBatches(ctx context.Context, userID int64, limit int) ([]Batch, error) {
+	pool, err := s.Users.For(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	rows, err := pool.Query(ctx, `select b.id, b.kind, t.name, b.selection, b.state, b.matched, b.would_change, b.changed, b.created_at, b.applied_at, b.undone_at, b.expires_at
+from bulk_batches b join tags t on t.id = b.tag_id order by b.created_at desc, b.id desc limit $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Batch{}
+	for rows.Next() {
+		var b Batch
+		var raw []byte
+		if err := rows.Scan(&b.ID, &b.Kind, &b.Tag, &raw, &b.State, &b.Matched, &b.WouldChange, &b.Changed, &b.CreatedAt, &b.AppliedAt, &b.UndoneAt, &b.ExpiresAt); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal(raw, &b.Selection)
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+// ApplyBulk does a staged batch. The selection is evaluated again now: Drift says how many more (or fewer) messages it
+// matched than the preview did. Everything happens in one transaction, so it is all done or none of it.
+func (s *Service) ApplyBulk(ctx context.Context, userID, id int64) (Batch, error) {
+	pool, err := s.Users.For(ctx, userID)
+	if err != nil {
+		return Batch{}, err
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return Batch{}, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // after commit this does nothing
+	r, err := s.loadBatch(ctx, tx, id, true)
+	if err != nil {
+		return Batch{}, err
+	}
+	if r.b.State != "staged" {
+		return Batch{}, ErrBatchState
+	}
+	if time.Now().After(r.b.ExpiresAt) {
+		return Batch{}, ErrBatchExpired
+	}
+	selSQL, args, err := s.selectionSQL(ctx, userID, r.b.Selection)
+	if err != nil {
+		return Batch{}, err
+	}
+	var matched int
+	if err := tx.QueryRow(ctx, "select count(*) from ("+selSQL+") s", args...).Scan(&matched); err != nil {
+		return Batch{}, err
+	}
+	full := append(append([]any{}, args...), r.tagID, id)
+	tagP, batchP := fmt.Sprintf("$%d", len(args)+1), fmt.Sprintf("$%d", len(args)+2)
+	var stmt string
+	if r.b.Kind == TagAdd {
+		stmt = fmt.Sprintf(`with sel as (%s), ins as (
+  insert into content_tags (content_id, tag_id, stable_key, source)
+  select c.id, %s, c.stable_key, 'user' from contents c join sel on sel.id = c.id
+  on conflict do nothing returning content_id)
+insert into bulk_changes (batch_id, content_id) select %s, content_id from ins`, selSQL, tagP, batchP)
+	} else {
+		stmt = fmt.Sprintf(`with sel as (%s), del as (
+  delete from content_tags ct using sel where ct.content_id = sel.id and ct.tag_id = %s returning ct.content_id, ct.source, ct.created_at)
+insert into bulk_changes (batch_id, content_id, prev_source, prev_created_at) select %s, content_id, source, created_at from del`, selSQL, tagP, batchP)
+	}
+	tag, err := tx.Exec(ctx, stmt, full...)
+	if err != nil {
+		return Batch{}, err
+	}
+	changed := int(tag.RowsAffected())
+	err = tx.QueryRow(ctx, `update bulk_batches set state = 'applied', applied_at = now(), matched = $2, changed = $3, expires_at = now() + $4::interval
+where id = $1 returning applied_at, expires_at`, id, matched, changed, fmt.Sprintf("%d seconds", int(UndoWindow.Seconds()))).Scan(&r.b.AppliedAt, &r.b.ExpiresAt)
+	if err != nil {
+		return Batch{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Batch{}, err
+	}
+	r.b.Drift = matched - r.b.Matched
+	r.b.State, r.b.Matched, r.b.Changed = "applied", matched, changed
+	return r.b, nil
+}
+
+// UndoBulk puts back what an applied batch changed: an added tag is taken off the messages that got it from this batch, and a
+// removed tag is given back, with the source and the time it had. It works for 24 hours after the batch was applied.
+func (s *Service) UndoBulk(ctx context.Context, userID, id int64) (Batch, error) {
+	pool, err := s.Users.For(ctx, userID)
+	if err != nil {
+		return Batch{}, err
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return Batch{}, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // after commit this does nothing
+	r, err := s.loadBatch(ctx, tx, id, true)
+	if err != nil {
+		return Batch{}, err
+	}
+	if r.b.State != "applied" {
+		return Batch{}, ErrBatchState
+	}
+	if time.Now().After(r.b.ExpiresAt) {
+		return Batch{}, ErrBatchExpired
+	}
+	if r.b.Kind == TagAdd {
+		_, err = tx.Exec(ctx, `delete from content_tags ct using bulk_changes bc where bc.batch_id = $1 and ct.content_id = bc.content_id and ct.tag_id = $2`, id, r.tagID)
+	} else {
+		_, err = tx.Exec(ctx, `insert into content_tags (content_id, tag_id, stable_key, source, created_at)
+select bc.content_id, $2, c.stable_key, coalesce(bc.prev_source, 'user'), coalesce(bc.prev_created_at, now())
+from bulk_changes bc join contents c on c.id = bc.content_id where bc.batch_id = $1 on conflict do nothing`, id, r.tagID)
+	}
+	if err != nil {
+		return Batch{}, err
+	}
+	if err := tx.QueryRow(ctx, `update bulk_batches set state = 'undone', undone_at = now() where id = $1 returning undone_at`, id).Scan(&r.b.UndoneAt); err != nil {
+		return Batch{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Batch{}, err
+	}
+	r.b.State = "undone"
+	return r.b, nil
+}
