@@ -22,6 +22,20 @@ spec:
     {{- end }}
   resources:
     {{- toYaml .Values.postgres.resources | nindent 4 }}
+  {{- if .Values.postgres.backup.enabled }}
+  # The role pg-backup (the lab's logical-dump system) reads every database with, including each person's own: granted
+  # once on the cluster, pg_read_all_data and bypassrls apply to whichever database a connection is made to.
+  managed:
+    roles:
+      - name: backup
+        ensure: present
+        login: true
+        inherit: true
+        inRoles: [pg_read_all_data]
+        bypassrls: true
+        passwordSecret:
+          name: {{ include "franking.backupSecret" . }}
+  {{- end }}
   bootstrap:
     initdb:
       database: frk

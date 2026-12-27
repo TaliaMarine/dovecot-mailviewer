@@ -24,6 +24,8 @@ app.kubernetes.io/component: {{ .component }}
 {{- if .Values.postgres.enabled -}}{{ include "franking.pgName" . }}-app{{- else -}}{{ required "postgres.existingSecret is required when postgres.enabled is false" .Values.postgres.existingSecret }}{{- end -}}
 {{- end }}
 {{- define "franking.masterKeySecret" -}}{{ default (printf "%s-master-key" (include "franking.fullname" .)) .Values.masterKey.existingSecret }}{{- end }}
+{{/* The password of the backup role (pg-backup reads with it): homelab-argocd-state's pg-backup app copies it out by this name. */}}
+{{- define "franking.backupSecret" -}}{{ include "franking.pgName" . }}-backup-credentials{{- end }}
 
 {{/* The settings both roles share. */}}
 {{- define "franking.env" -}}
