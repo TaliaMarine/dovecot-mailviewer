@@ -202,7 +202,7 @@ func serve() error {
 	// Each user's own database. It is made the first time it is needed.
 	users, err := userdb.NewManager(pool, keys, userdb.Config{
 		ControlURL: cfg.DatabaseURL, Prefix: cfg.UserDBPrefix, MaxConns: int32(cfg.UserDBMaxConns),
-		RevokeSharedDatabases: cfg.UserDBRevokeShared, Template: cfg.UserDBTemplate, Log: log,
+		RevokeSharedDatabases: cfg.UserDBRevokeShared, Template: cfg.UserDBTemplate, BackupRole: cfg.UserDBBackupRole, Log: log,
 	})
 	if err != nil {
 		return err

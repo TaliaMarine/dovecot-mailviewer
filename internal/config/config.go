@@ -97,6 +97,11 @@ type Config struct {
 	// UserDBTemplate is the database each person's database is copied from. template0 is right for a superuser account;
 	// an account that is not one needs a template that already has the extensions (template1 on CloudNativePG).
 	UserDBTemplate string `koanf:"userdb_template"`
+	// UserDBBackupRole, when set, is granted CONNECT (nothing more: a backup system reads with its own privileges,
+	// such as CloudNativePG's pg_read_all_data) on the control database and on every user database, so a dump taken
+	// as that role covers everyone, not just the control database. Empty by default: nobody but a user's own role may
+	// connect to their database (docs/ops/databases.md).
+	UserDBBackupRole string `koanf:"userdb_backup_role"`
 
 	// AutoMigrate applies pending migrations when `serve` starts (03 §6). Turn it off to run
 	// `frk migrate` as a separate step, for example as a Kubernetes job.

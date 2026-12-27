@@ -37,6 +37,9 @@ app.kubernetes.io/component: {{ .component }}
 {{- with .Values.postgres.userTemplate }}
 - {name: FRK_USERDB_TEMPLATE, value: {{ . | quote }}}
 {{- end }}
+{{- if and .Values.postgres.enabled .Values.postgres.backup.enabled }}
+- {name: FRK_USERDB_BACKUP_ROLE, value: backup}
+{{- end }}
 - {name: FRK_MASTER_KEY_FILE, value: /run/secrets/master/master.key}
 - {name: FRK_IMAP_ADDR, value: {{ required "imap.addr is required" .Values.imap.addr | quote }}}
 {{- if .Values.imap.caSecret }}

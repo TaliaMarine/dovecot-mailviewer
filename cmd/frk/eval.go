@@ -81,7 +81,7 @@ func runEval(args []string) error {
 	}
 	defer control.Close()
 	users, err := userdb.NewManager(control, keys, userdb.Config{
-		ControlURL: cfg.DatabaseURL, Prefix: cfg.UserDBPrefix, MaxConns: 2, RevokeSharedDatabases: cfg.UserDBRevokeShared, Template: cfg.UserDBTemplate,
+		ControlURL: cfg.DatabaseURL, Prefix: cfg.UserDBPrefix, MaxConns: 2, RevokeSharedDatabases: cfg.UserDBRevokeShared, Template: cfg.UserDBTemplate, BackupRole: cfg.UserDBBackupRole,
 	})
 	if err != nil {
 		return err

@@ -39,6 +39,7 @@ An account that is not a superuser works, with two requirements that PostgreSQL 
 | `FRK_USERDB_TEMPLATE` | `template0` | The database each person's database is copied from. Use a template that already has the extensions (such as `template1`) when the account is not a superuser. |
 | `FRK_USERDB_MAX_CONNS` | `6` | Connections one user's pool may open. |
 | `FRK_USERDB_REVOKE_SHARED` | `false` | Also stop every role from connecting to the server's shared `postgres` and `template1` databases. Only for a server that is Franking's alone: other applications may rely on that right. |
+| `FRK_USERDB_BACKUP_ROLE` | *(empty)* | A role to grant `CONNECT` (nothing more) on the control database and every user database, so a backup system that reads with its own privileges (such as CloudNativePG's `pg_read_all_data`) can actually open the connection. Applied the next time each database is touched (provisioned or opened), not retroactively. |
 
 At the first provisioning the control database is also closed to other roles (`REVOKE CONNECT ... FROM PUBLIC`).
 
@@ -64,6 +65,12 @@ step can be repeated, so a crash halfway is finished by the next call:
 Each database is backed up and restored on its own (`pg_dump` per database; with CloudNativePG, the cluster backup
 holds them all). `user_databases` in the control database lists them. The control database's backup together with the
 master key is checked by `task drill:restore`, which also proves that every sealed database password opens.
+
+In production, `FRK_USERDB_BACKUP_ROLE` is what lets a cluster-wide backup system read every database at all:
+`REVOKE ALL ... FROM PUBLIC` above would otherwise refuse it the connection the same as anyone else's, no matter what
+table-level grants it holds. The chart's own CloudNativePG `Cluster` manifest makes the role (`pg_read_all_data`,
+`bypassrls`, owns nothing) and sets this variable to its name; nothing here mints the role or reads a row, it only
+opens the door.
 
 **Not drilled yet:** restoring the users' own databases onto a *new* server, which also has to re-create their roles
 (the app does this at the next call, from the recorded passwords) and put back their ownership. That belongs to the

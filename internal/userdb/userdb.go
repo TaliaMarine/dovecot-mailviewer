@@ -58,7 +58,12 @@ type Config struct {
 	// create an extension that is not "trusted" (pgvector is one), so a server like that needs a template that has the
 	// extensions already (template1 on CloudNativePG, where the superuser makes them at bootstrap).
 	Template string
-	Log      *slog.Logger
+	// BackupRole, when set, is granted CONNECT (and nothing more) on the control database and on every user
+	// database made from here on, so a backup system that already reads with its own privileges (CloudNativePG's
+	// pg_read_all_data, granted on the role outside this package) can actually open the connection to use them.
+	// Nobody but a user's own role may connect to their database otherwise (docs/ops/databases.md).
+	BackupRole string
+	Log        *slog.Logger
 }
 
 // Errors.
@@ -363,8 +368,23 @@ func (m *Manager) ensureDatabase(ctx context.Context, c *pgx.Conn, dbName, role 
 	if _, err := c.Exec(ctx, fmt.Sprintf("REVOKE ALL ON DATABASE %s FROM PUBLIC", ident(dbName))); err != nil {
 		return fmt.Errorf("userdb: revoke: %w", err)
 	}
+	if err := m.grantBackupConnect(ctx, c, dbName); err != nil {
+		return err
+	}
 	if _, err := c.Exec(ctx, fmt.Sprintf("ALTER ROLE %s SET idle_in_transaction_session_timeout = '120s'", ident(role))); err != nil {
 		return fmt.Errorf("userdb: %w", err)
+	}
+	return nil
+}
+
+// grantBackupConnect lets Config.BackupRole, when set, connect to dbName. Nothing else: the role reads with its own
+// privileges (pg_read_all_data, granted outside this package), this only opens the door REVOKE ALL just shut.
+func (m *Manager) grantBackupConnect(ctx context.Context, c *pgx.Conn, dbName string) error {
+	if m.cfg.BackupRole == "" {
+		return nil
+	}
+	if _, err := c.Exec(ctx, fmt.Sprintf("GRANT CONNECT ON DATABASE %s TO %s", ident(dbName), ident(m.cfg.BackupRole))); err != nil {
+		return fmt.Errorf("userdb: granting the backup role connect: %w", err)
 	}
 	return nil
 }
@@ -403,6 +423,10 @@ func (m *Manager) harden(ctx context.Context, c *pgx.Conn) {
 		if _, err := c.Exec(ctx, fmt.Sprintf("REVOKE CONNECT ON DATABASE %s FROM PUBLIC", ident(t))); err != nil {
 			m.cfg.Log.Warn("userdb: could not revoke public access to a database", "database", t, "error", err)
 		}
+	}
+	// Only the control database, not the shared ones above: a backup of postgres/template1 themselves is pointless.
+	if err := m.grantBackupConnect(ctx, c, name); err != nil {
+		m.cfg.Log.Warn("userdb: could not grant the backup role connect to the control database", "error", err)
 	}
 }
 

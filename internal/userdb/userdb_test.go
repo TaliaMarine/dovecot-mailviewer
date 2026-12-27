@@ -193,6 +193,50 @@ func TestOneUsersDatabaseIsClosedToEveryoneElse(t *testing.T) {
 	}
 }
 
+// TestABackupRoleCanConnectAndNothingElse checks what Config.BackupRole actually grants: only CONNECT, on the
+// control database and on a user's own database, which REVOKE ALL FROM PUBLIC would otherwise refuse it too. Table
+// access (pg_read_all_data, bypassrls) is someone else's grant, outside this package, so this role is deliberately
+// plain: if it could read a row, the test would not be proving what this package adds.
+func TestABackupRoleCanConnectAndNothingElse(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	backupRole := fmt.Sprintf("%sbackup", f.prefix)
+	if _, err := f.control.Exec(ctx, "create role "+pgx.Identifier{backupRole}.Sanitize()+" login password 'backuptestpw'"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = f.control.Exec(context.Background(), "drop role if exists "+pgx.Identifier{backupRole}.Sanitize())
+	})
+
+	m, err := userdb.NewManager(f.control, f.keys, userdb.Config{
+		ControlURL: f.url, Prefix: f.prefix, BackupRole: backupRole,
+		Log: slog.New(slog.NewTextHandler(f.log, &slog.HandlerOptions{Level: slog.LevelDebug})),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.Close)
+
+	a := f.user("alice")
+	if _, err := m.For(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	dbA, _ := m.Names(a)
+	controlDB := mustDB(t, f.control)
+
+	for _, c := range []struct{ database, table string }{{dbA, "owner"}, {controlDB, "users"}} {
+		conn, err := f.connectAs(backupRole, "backuptestpw", c.database)
+		if err != nil {
+			t.Errorf("the backup role cannot connect to %s: %v", c.database, err)
+			continue
+		}
+		if _, err := conn.Exec(ctx, "select 1 from "+c.table); err == nil {
+			t.Errorf("the backup role could read %s in %s without being granted pg_read_all_data", c.table, c.database)
+		}
+		conn.Close(ctx)
+	}
+}
+
 func mustDB(t *testing.T, p *pgxpool.Pool) string {
 	t.Helper()
 	var n string
