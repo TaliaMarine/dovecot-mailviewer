@@ -1,7 +1,8 @@
 apiVersion: v2
 name: franking
-description: Franking, read-only search and analytics for a Dovecot mail archive (web, worker and its own PostgreSQL)
+description: >-
+  Franking, read-only search and analytics for a Dovecot mail archive (web,
+  worker and its own PostgreSQL)
 type: application
-# Replaced when the chart is packaged (helm package --version X --app-version X): the image tag is the app version.
-version: 0.0.0
-appVersion: "0.0.0"
+version: 1.0.0
+appVersion: 1.0.0
