@@ -158,7 +158,14 @@ func (h *Handler) Serves(r *http.Request) bool {
 	}
 	p := r.URL.Path
 	for _, res := range reserved {
-		if p == strings.TrimSuffix(res, "/") || strings.HasPrefix(p, res) {
+		// "/api/" and "/auth/" are prefixes (they and everything under them are reserved);
+		// "/healthz" etc. have no trailing slash, so only an exact match is reserved — otherwise
+		// "/healthzone" would be misread as the health endpoint and never reach the app.
+		if strings.HasSuffix(res, "/") {
+			if p == strings.TrimSuffix(res, "/") || strings.HasPrefix(p, res) {
+				return false
+			}
+		} else if p == res {
 			return false
 		}
 	}

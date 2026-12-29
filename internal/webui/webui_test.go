@@ -198,6 +198,7 @@ func TestServesLeavesTheServersOwnPathsAlone(t *testing.T) {
 		"/api": false, "/api/v1/meta": false, "/api/": false, "/auth/login": false, "/auth/callback": false,
 		"/healthz": false, "/readyz": false, "/metrics": false,
 		"/apiary": true, "/authors": true, // only the real prefixes are the server's
+		"/healthzone": true, "/readyzone": true, "/metricsabc": true, // exact-match reserved paths aren't prefixes
 	} {
 		if got := h.Serves(httptest.NewRequest("GET", path, nil)); got != want {
 			t.Errorf("Serves(%s) = %v, want %v", path, got, want)
