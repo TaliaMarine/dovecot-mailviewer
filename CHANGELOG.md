@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.1](https://github.com/TaliaMarine/dovecot-mailviewer/compare/v1.0.0...v1.0.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **deps:** bump the actions group with 2 updates ([#1](https://github.com/TaliaMarine/dovecot-mailviewer/issues/1)) ([911f375](https://github.com/TaliaMarine/dovecot-mailviewer/commit/911f375f93adade11b9568aa2f3b761a710608d4))
+
 ## 1.0.0 (2026-12-29)
 
 
