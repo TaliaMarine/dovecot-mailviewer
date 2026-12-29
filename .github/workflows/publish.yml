@@ -69,6 +69,7 @@ jobs:
             COMMIT=${{ github.sha }}
           tags: |
             ghcr.io/${{ needs.prepare.outputs.owner }}/${{ matrix.name }}:${{ needs.prepare.outputs.version }}
+          annotations: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
 
   chart:
     needs: prepare
