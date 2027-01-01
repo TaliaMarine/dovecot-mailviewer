@@ -9,7 +9,9 @@ from:alice@acme.com                 to: cc: bcc: participant:     (address, name
 subject:"budget review"             body:  attachment:  filename:*.pdf
 in:INBOX  in:"Projects/Q4"  in:sent  in:any     (mailbox / special-use)
 is:unread (app read state, G-03a) is:flagged is:answered is:thread-starter is:self-sent is:vip is:unanswered-by-me is:awaiting-reply
-has:attachment has:pdf has:image has:calendar has:link has:amount has:note has:case
+has:attachment has:pdf has:image has:calendar has:link has:amount has:note has:case has:tag
+ext:pdf  mime:image/*  att:>3     (attachments by type and count; built, SHELF-2)
+awaiting:1w  unanswered:1m         (minimum age of the follow-up radar, RADAR-2)
 tag:Q4-Budget  tag:legal  -tag:done
 cat:finance                         category subtree (includes all descendants)
 cat:finance/invoices/disputed       exact deep path
