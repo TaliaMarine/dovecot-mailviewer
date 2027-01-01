@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.1](https://github.com/TaliaMarine/dovecot-mailviewer/compare/v1.1.0...v1.1.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **jobs:** every started River client carries the periodic schedule ([bc75bff](https://github.com/TaliaMarine/dovecot-mailviewer/commit/bc75bff076aed5e31dfffc84d9235224a58437f3))
+
 ## [1.1.0](https://github.com/TaliaMarine/dovecot-mailviewer/compare/v1.0.1...v1.1.0) (2027-01-01)
 
 
