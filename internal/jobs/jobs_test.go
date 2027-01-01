@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/store"
@@ -134,4 +135,21 @@ func TestSchedulerEnqueuesPeriodicHeartbeats(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	t.Fatal("the scheduler role did not enqueue periodic heartbeats")
+}
+
+// River inserts periodic jobs only on its elected leader, and any started client may win the election. The web pod's client is
+// started (it works the export queue), so it must carry the schedule too: when it won the election after a rollout, the poll never
+// ran and nothing was synced, with no error anywhere.
+func TestEveryStartedClientCarriesTheSchedule(t *testing.T) {
+	poll := river.NewPeriodicJob(river.PeriodicInterval(time.Minute), func() (river.JobArgs, *river.InsertOpts) { return HeartbeatArgs{}, nil }, nil)
+	for _, rs := range [][]string{{"worker", "scheduler"}, {"api", "export"}, {"worker"}} {
+		cfg := riverConfig(Options{Log: quiet, Roles: roles(rs...), Periodic: []*river.PeriodicJob{poll}, ExportWorkers: func(*river.Workers) {},
+			ExportQueues: map[string]river.QueueConfig{"export": {MaxWorkers: 1}}})
+		if cfg.Workers == nil || len(cfg.PeriodicJobs) != 2 {
+			t.Errorf("roles %v: a started client must carry the schedule, has %d periodic jobs", rs, len(cfg.PeriodicJobs))
+		}
+	}
+	if cfg := riverConfig(Options{Log: quiet, Roles: roles("api"), Periodic: []*river.PeriodicJob{poll}}); cfg.Workers != nil || len(cfg.PeriodicJobs) != 0 {
+		t.Errorf("an api-only instance starts no client and has no schedule: %d", len(cfg.PeriodicJobs))
+	}
 }

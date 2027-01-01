@@ -53,8 +53,14 @@ type Options struct {
 	ExportQueues  map[string]river.QueueConfig
 }
 
-// NewClient builds a River client for this instance's roles. It does not start it.
-func NewClient(pool *pgxpool.Pool, o Options) (*river.Client[pgx.Tx], error) {
+// riverConfig is the River configuration for this instance's roles.
+//
+// River inserts periodic jobs only on its elected leader, and every client that is started (one that works a queue) stands for
+// election: the web pod's client does, because it runs the export queue. So the schedule goes on every started client, not only on
+// the one with the scheduler role; otherwise, when the web pod wins the election (it often starts first), the poll never runs and
+// nothing is synced, with no error anywhere. Only the leader inserts them, so there is still one schedule per database. This
+// means the scheduler role no longer decides anything on its own: every instance that works a queue carries the schedule.
+func riverConfig(o Options) *river.Config {
 	// A job that runs longer than RescueStuckJobsAfter is taken for dead and run again, so it must be longer than the longest
 	// job (syncer.LongJob, 12 hours); River's default of one hour would run a long first pass twice at once.
 	cfg := &river.Config{Logger: o.Log, RescueStuckJobsAfter: 13 * time.Hour}
@@ -79,20 +85,24 @@ func NewClient(pool *pgxpool.Pool, o Options) (*river.Client[pgx.Tx], error) {
 		}
 		cfg.Workers = workers
 	}
-	if o.Roles(config.RoleWorker) {
-		if o.Roles(config.RoleScheduler) {
-			every := o.HeartbeatEvery
-			if every == 0 {
-				every = time.Minute
-			}
-			cfg.PeriodicJobs = []*river.PeriodicJob{river.NewPeriodicJob(
-				river.PeriodicInterval(every),
-				func() (river.JobArgs, *river.InsertOpts) { return HeartbeatArgs{}, nil },
-				&river.PeriodicJobOpts{},
-			)}
-			cfg.PeriodicJobs = append(cfg.PeriodicJobs, o.Periodic...)
+	if cfg.Workers != nil {
+		every := o.HeartbeatEvery
+		if every == 0 {
+			every = time.Minute
 		}
+		cfg.PeriodicJobs = []*river.PeriodicJob{river.NewPeriodicJob(
+			river.PeriodicInterval(every),
+			func() (river.JobArgs, *river.InsertOpts) { return HeartbeatArgs{}, nil },
+			&river.PeriodicJobOpts{},
+		)}
+		cfg.PeriodicJobs = append(cfg.PeriodicJobs, o.Periodic...)
 	}
+	return cfg
+}
+
+// NewClient builds a River client for this instance's roles. It does not start it.
+func NewClient(pool *pgxpool.Pool, o Options) (*river.Client[pgx.Tx], error) {
+	cfg := riverConfig(o)
 	c, err := river.NewClient(riverpgxv5.New(pool), cfg)
 	if err != nil {
 		return nil, fmt.Errorf("jobs: %w", err)
