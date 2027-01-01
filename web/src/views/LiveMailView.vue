@@ -15,6 +15,8 @@ import LiveLensList from '@/components/frk/LiveLensList.vue'
 import LiveExportDialog from '@/components/frk/LiveExportDialog.vue'
 import LiveExportList from '@/components/frk/LiveExportList.vue'
 import LiveNote from '@/components/frk/LiveNote.vue'
+import LiveBundleInfo from '@/components/frk/LiveBundleInfo.vue'
+import LiveBundleList from '@/components/frk/LiveBundleList.vue'
 import LiveAutoRules from '@/components/frk/LiveAutoRules.vue'
 import LiveCaseDialog from '@/components/frk/LiveCaseDialog.vue'
 import LiveCaseList from '@/components/frk/LiveCaseList.vue'
@@ -37,6 +39,7 @@ import { useExports, type Export } from '@/composables/useExports'
 import { useCases, caseQuery, type Case, type CaseBatch } from '@/composables/useCases'
 import { useAutoRules } from '@/composables/useAutoRules'
 import { tagQuery, useTags, type Batch, type Tag } from '@/composables/useTags'
+import { bundleQuery, useBundles } from '@/composables/useBundles'
 import { useSearch } from '@/composables/useSearch'
 import type { QueryChip, SearchGroup } from '@/composables/useSearch'
 import { api } from '@/api/client'
@@ -58,6 +61,7 @@ const searchBox = ref<InstanceType<typeof LiveSearchBox>>()
 const ig = useIgnore()
 const lensState = useLenses()
 const tagState = useTags()
+const bundleState = useBundles()
 const exportState = useExports()
 const caseState = useCases()
 const ruleState = useAutoRules()
@@ -330,6 +334,14 @@ function paletteCommand(id: string) {
 function openTag(t: Tag) {
   return facet(() => search.run(tagQuery(t.name)))
 }
+function openBundle(name: string) {
+  return facet(() => search.run(bundleQuery(name)))
+}
+/** A correction moved mail between bundles: the counts and the results show it as it is now. */
+async function bundlesChanged() {
+  void bundleState.load()
+  if (searchActive.value) await search.run(search.query.value)
+}
 
 function showThread() {
   const id = readerThread.value
@@ -505,11 +517,15 @@ onMounted(async () => {
   void ig.loadRules()
   void lensState.load()
   void tagState.load()
+  void bundleState.load()
   void caseState.load()
   void exportState.load()
   void lensState.loadTemplates()
   // Counts change as mail arrives: they are read again now and then. (Live updates come with the watcher.)
-  lensTimer = window.setInterval(() => void lensState.load(), 60_000)
+  lensTimer = window.setInterval(() => {
+    void lensState.load()
+    void bundleState.load()
+  }, 60_000)
   const m = typeof route.query.m === 'string' ? route.query.m : ''
   if (m && !mail.connectNeeded.value) {
     if (smAndDown.value) readerOpen.value = true
@@ -595,6 +611,7 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
             @remove="removeLens"
             @add-template="addTemplate"
           />
+          <LiveBundleList :bundles="bundleState.bundles.value" :pending="bundleState.pending.value" :query="search.query.value" @open="openBundle" />
           <LiveTagList :tags="tagState.tags.value" :query="search.query.value" @open="openTag" @manage="tagManager?.show()" />
           <LiveCaseList :cases="caseState.cases.value" :query="search.query.value" @open="openCase" @timeline="(c: Case) => caseTimeline?.show(c)" @manage="autoRules?.show()" />
           <LiveExportList :exports="exportState.exports.value" @remove="removeExport" />
@@ -629,6 +646,7 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
               @remove="removeLens"
               @add-template="addTemplate"
             />
+            <LiveBundleList :bundles="bundleState.bundles.value" :pending="bundleState.pending.value" :query="search.query.value" @open="openBundle" />
             <LiveTagList :tags="tagState.tags.value" :query="search.query.value" @open="openTag" @manage="tagManager?.show()" />
             <LiveCaseList :cases="caseState.cases.value" :query="search.query.value" @open="openCase" @timeline="(c: Case) => caseTimeline?.show(c)" @manage="autoRules?.show()" />
             <LiveExportList :exports="exportState.exports.value" @remove="removeExport" />
@@ -760,11 +778,13 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
 
         <section v-if="!smAndDown" class="readerpane" aria-label="Reader">
           <LiveReader :message="mail.message.value" :loading="mail.loadingMessage.value" :error="mail.messageError.value" :image-error="mail.imageError.value" :show-back="false" :hidden="readerHidden" :hidden-by="readerHiddenBy" :ignore-error="ig.error.value" :read="readerRead" :thread-id="readerThread" :can-tag="!!readerContentId" :tags="readerTags" @tag="tagOpen" @show-thread="showThread" @toggle-read="toggleReadOpen" @ignore="ignoreOpen" @restore="showOpen" @load-images="mail.loadImages()" @trust-sender="(a) => mail.setSenderTrusted(a, true)" @forget-sender="(a) => mail.setSenderTrusted(a, false)">
+            <template #bundle><LiveBundleInfo :message-id="mail.selectedId.value" :bundles="bundleState.bundles.value" @changed="bundlesChanged" /></template>
             <template #note><LiveNote :message-id="mail.selectedId.value" @changed="noteChanged" /></template>
           </LiveReader>
         </section>
         <section v-else-if="readerOpen && mail.selectedId.value" class="readerpane overlay" aria-label="Reader">
           <LiveReader :message="mail.message.value" :loading="mail.loadingMessage.value" :error="mail.messageError.value" :image-error="mail.imageError.value" :show-back="true" :hidden="readerHidden" :hidden-by="readerHiddenBy" :ignore-error="ig.error.value" :read="readerRead" :thread-id="readerThread" :can-tag="!!readerContentId" :tags="readerTags" @tag="tagOpen" @show-thread="showThread" @toggle-read="toggleReadOpen" @back="readerOpen = false" @ignore="ignoreOpen" @restore="showOpen" @load-images="mail.loadImages()" @trust-sender="(a) => mail.setSenderTrusted(a, true)" @forget-sender="(a) => mail.setSenderTrusted(a, false)">
+            <template #bundle><LiveBundleInfo :message-id="mail.selectedId.value" :bundles="bundleState.bundles.value" @changed="bundlesChanged" /></template>
             <template #note><LiveNote :message-id="mail.selectedId.value" @changed="noteChanged" /></template>
           </LiveReader>
         </section>

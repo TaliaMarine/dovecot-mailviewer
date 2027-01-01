@@ -68,6 +68,7 @@ const shown = computed(() => (props.message?.attachments ?? []).filter((a) => !a
           · {{ message.mailbox }} · {{ size(message.size) }}
           · <a class="link" :href="sourceHref" download="message.eml">Download source</a>
         </p>
+        <slot name="bundle" />
       </header>
 
       <div v-if="hidden" class="notice calm" role="status">
