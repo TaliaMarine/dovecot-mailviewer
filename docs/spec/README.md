@@ -23,6 +23,7 @@ Principle: a viewer. It never sends mail, and it never writes to IMAP.
 | 12 | [Frontend and UX](12-frontend-ux.md) | "sorting room" tokens, layouts, components, safe email rendering, keyboard, bulk staging, quality gates |
 | 13 | [HTTP API](13-api.md) | endpoint map, connection endpoints, selection object |
 | 14 | [Security, ops, quality](14-security-ops-quality.md) | threat model, config, observability, testing, definition of done |
+| 15 | [File browser](15-file-browser.md) | proposal: a virtual file system over attachments by label, person and folder, with inline preview; after P4 |
 | 20 | [**Phased plan**](20-phases.md) | P0–P9 with acceptance criteria, v1 cut line after P4, P10 deployment, P11 chat |
 | 30 | [**Grill questions**](30-grill-questions.md) | 45 questions with defaults; answered ones marked ✅ |
 | 31 | [**Decisions log**](31-decisions.md) | every answer, and the spec changes it implies |
