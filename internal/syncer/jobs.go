@@ -87,6 +87,41 @@ func (w *rulesWorker) Work(ctx context.Context, job *river.Job[RulesArgs]) error
 	return err
 }
 
+// BundlesArgs sorts a user's mail into bundles (docs/spec/06 §2).
+type BundlesArgs struct {
+	UserID int64 `json:"user_id"`
+}
+
+func (BundlesArgs) Kind() string { return "score_bundles" }
+
+func (BundlesArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: Queue, MaxAttempts: 3, UniqueOpts: unique()}
+}
+
+type bundlesWorker struct {
+	river.WorkerDefaults[BundlesArgs]
+	sy  *Syncer
+	log *slog.Logger
+}
+
+// The first scoring of a whole archive is long, and stops where it is when it is cut off.
+func (w *bundlesWorker) Timeout(*river.Job[BundlesArgs]) time.Duration { return LongJob }
+
+func (w *bundlesWorker) Work(ctx context.Context, job *river.Job[BundlesArgs]) error {
+	run, err := w.sy.searchSvc().ScoreBundles(ctx, job.Args.UserID)
+	if run.Scored > 0 {
+		w.log.InfoContext(ctx, "bundles scored", "user", job.Args.UserID, "messages", run.Scored, "changed", run.Changed,
+			"seconds", run.Elapsed.Seconds(), "per_second", int(run.PerSecond()))
+	}
+	return err
+}
+
+// EnqueueBundles queues the scoring of a user's mail. It does nothing if one is already waiting or running.
+func EnqueueBundles(ctx context.Context, c *river.Client[pgx.Tx], userID int64) error {
+	_, err := c.Insert(ctx, BundlesArgs{UserID: userID}, nil)
+	return err
+}
+
 func (s *Syncer) searchSvc() *search.Service { return &search.Service{Users: s.users} }
 
 // EnqueueRules queues the running of a user's rules. It does nothing if one is already waiting or running.
@@ -169,6 +204,11 @@ func (w *mailboxWorker) Work(ctx context.Context, job *river.Job[MailboxArgs]) e
 				return err
 			}
 		}
+		if res.Read > 0 {
+			if err := EnqueueBundles(ctx, river.ClientFromContext[pgx.Tx](ctx), job.Args.UserID); err != nil {
+				return err
+			}
+		}
 		if res.Added > 0 || res.Read > 0 {
 			if err := EnqueueRules(ctx, river.ClientFromContext[pgx.Tx](ctx), job.Args.UserID); err != nil {
 				return err
@@ -212,6 +252,13 @@ func (w *pollWorker) Work(ctx context.Context, _ *river.Job[PollArgs]) error {
 		if err := EnqueueRules(ctx, c, id); err != nil {
 			return err
 		}
+		// Mail indexed before the scorer has no header signals yet; the scoring follows, for that and for whatever is new.
+		if err := EnqueueSignals(ctx, c, id); err != nil {
+			return err
+		}
+		if err := EnqueueBundles(ctx, c, id); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -225,6 +272,8 @@ func (s *Syncer) Install(o *jobs.Options, control *db.Queries, log *slog.Logger)
 		river.AddWorker(w, &pollWorker{q: control, sy: s})
 		river.AddWorker(w, &ocrWorker{sy: s, log: log})
 		river.AddWorker(w, &rulesWorker{sy: s, log: log})
+		river.AddWorker(w, &signalsWorker{sy: s, log: log})
+		river.AddWorker(w, &bundlesWorker{sy: s, log: log})
 	}
 	// A few passes at once, no more: Dovecot must never be overloaded (04 §1).
 	o.Queues = map[string]river.QueueConfig{Queue: {MaxWorkers: 4}, OCRQueue: {MaxWorkers: 1}}

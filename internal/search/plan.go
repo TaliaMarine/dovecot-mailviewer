@@ -31,7 +31,7 @@ type Plan struct {
 // notYet names the fields of the language that the data model has but nothing fills yet. They are refused with a
 // position, rather than matching nothing and looking like a search that found nothing.
 var notYet = map[string]string{
-	"bcc": "bcc:", "cat": "cat:", "taxonomy": "taxonomy:", "bundle": "bundle:", "entity": "entity:",
+	"bcc": "bcc:", "cat": "cat:", "taxonomy": "taxonomy:", "entity": "entity:",
 	"amount": "amount:", "currency": "currency:", "lang": "lang:",
 	"near": "near:", "like": "like:", "dkim": "dkim:", "attachment": "attachment:",
 }
@@ -469,6 +469,8 @@ func (c *compiler) field(n *query.Field) (string, error) {
 		return c.lens(n)
 	case "tag":
 		return c.tag(n)
+	case "bundle":
+		return c.bundle(n)
 	case "case":
 		name := strings.TrimSpace(n.Value)
 		if name == "" {

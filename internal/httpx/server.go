@@ -48,6 +48,8 @@ type Deps struct {
 	Exports api.ExportService
 	// Notes are the person's private notes on messages. Nil leaves the endpoints out.
 	Notes api.NoteService
+	// Bundles sort mail by intent, with corrections for senders. Nil leaves the endpoints out.
+	Bundles api.BundleService
 	// Read is the app's own read state. Nil leaves the endpoints out.
 	Read api.ReadService
 	// Correspondents are the people and organisations in the mail, and the VIP marks. Nil leaves the endpoints out.
@@ -90,7 +92,7 @@ func NewHandler(d Deps) http.Handler {
 	})
 	mux.Handle("GET /metrics", promhttp.HandlerFor(d.Telemetry.Registry, promhttp.HandlerOpts{}))
 
-	api.New(mux, d.Build, api.Options{Auth: d.Auth, Mail: d.Mail, Sync: d.Sync, Search: d.Search, Ignore: d.Ignore, Lenses: d.Lenses, Tags: d.Tags, Cases: d.Cases, Rules: d.Rules, Exports: d.Exports, Notes: d.Notes, Read: d.Read, Correspondents: d.Correspondents, Shelf: d.Shelf, Log: d.Log})
+	api.New(mux, d.Build, api.Options{Auth: d.Auth, Mail: d.Mail, Sync: d.Sync, Search: d.Search, Ignore: d.Ignore, Lenses: d.Lenses, Tags: d.Tags, Cases: d.Cases, Rules: d.Rules, Exports: d.Exports, Notes: d.Notes, Read: d.Read, Bundles: d.Bundles, Correspondents: d.Correspondents, Shelf: d.Shelf, Log: d.Log})
 	if d.Auth != nil {
 		var wrap func(http.Handler) http.Handler
 		if d.AuthLimiter != nil {

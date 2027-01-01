@@ -33,6 +33,7 @@ type content struct {
 	ListID        *string         `json:"list_id"`
 	Size          int64           `json:"size_bytes"`
 	HasAttachment bool            `json:"has_attachments"`
+	HdrSignals    []string        `json:"hdr_signals"` // nil (null) when the headers were not read: a job reads them later
 }
 
 // location is one copy of a message in a folder.
@@ -77,13 +78,13 @@ func store(ctx context.Context, pool *pgxpool.Pool, mailboxID, validity int64, m
 
 const upsertContents = `
 insert into contents (stable_key, message_id, in_reply_to, references_ids, sent_at, received_at, subject, subject_norm,
-  from_addr, from_name, from_domain, to_addrs, cc_addrs, reply_to, list_id, size_bytes, has_attachments)
+  from_addr, from_name, from_domain, to_addrs, cc_addrs, reply_to, list_id, size_bytes, has_attachments, hdr_signals)
 select x.stable_key, x.message_id, coalesce(x.in_reply_to, '{}'), coalesce(x.references_ids, '{}'), x.sent_at, x.received_at,
   x.subject, x.subject_norm, x.from_addr, x.from_name, x.from_domain, x.to_addrs, x.cc_addrs, x.reply_to, x.list_id,
-  x.size_bytes, x.has_attachments
+  x.size_bytes, x.has_attachments, x.hdr_signals
 from jsonb_to_recordset($1::jsonb) as x(stable_key text, message_id text, in_reply_to text[], references_ids text[],
   sent_at timestamptz, received_at timestamptz, subject text, subject_norm text, from_addr text, from_name text,
-  from_domain text, to_addrs jsonb, cc_addrs jsonb, reply_to jsonb, list_id text, size_bytes bigint, has_attachments boolean)
+  from_domain text, to_addrs jsonb, cc_addrs jsonb, reply_to jsonb, list_id text, size_bytes bigint, has_attachments boolean, hdr_signals text[])
 on conflict (stable_key) do update set
   received_at = least(contents.received_at, excluded.received_at),
   state = case when contents.state = 'removed' then 'metadata' else contents.state end,
@@ -102,7 +103,8 @@ on conflict (stable_key) do update set
   reply_to = case when contents.state = 'removed' then excluded.reply_to else contents.reply_to end,
   list_id = case when contents.state = 'removed' then excluded.list_id else contents.list_id end,
   size_bytes = case when contents.state = 'removed' then excluded.size_bytes else contents.size_bytes end,
-  has_attachments = case when contents.state = 'removed' then excluded.has_attachments else contents.has_attachments end`
+  has_attachments = case when contents.state = 'removed' then excluded.has_attachments else contents.has_attachments end,
+  hdr_signals = case when contents.state = 'removed' or contents.hdr_signals is null or contents.hdr_signals = '{unknown}' then excluded.hdr_signals else contents.hdr_signals end`
 
 const upsertLocations = `
 insert into message_locations (mailbox_id, uidvalidity, uid, content_id, flags, keywords, modseq, internal_date)
@@ -145,7 +147,7 @@ func toContent(m imap.Meta, key string) content {
 	c := content{
 		StableKey: key, InReplyTo: nonNil(m.InReplyTo), References: nonNil(m.References), ReceivedAt: m.Arrived,
 		Subject: m.Subject, SubjectNorm: normalizeSubject(m.Subject), To: addrJSON(m.To), Cc: addrJSON(m.Cc), ReplyTo: addrJSON(m.ReplyTo),
-		Size: m.Size, HasAttachment: m.HasAttachments,
+		Size: m.Size, HasAttachment: m.HasAttachments, HdrSignals: m.HdrSignals,
 	}
 	if m.MessageID != "" {
 		id := m.MessageID

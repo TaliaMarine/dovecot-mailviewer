@@ -67,7 +67,7 @@ func (s *fakeServer) put(m mailSpec) {
 	s.setBody(m.id, strings.Replace(raw, "From: Sender <sender@example.test>", "From: "+m.from, 1))
 }
 
-func (f *fixture) syncAll() {
+func (f *fixture) syncEvery() {
 	f.t.Helper()
 	for _, n := range []string{"INBOX", "Sent", "Archive", "Drafts"} {
 		if _, ok := f.srv.folders[n]; ok {
@@ -121,7 +121,7 @@ func radarArchive(t *testing.T) *fixture {
 	} {
 		f.put(m)
 	}
-	f.syncAll()
+	f.syncEvery()
 	return f
 }
 
@@ -209,7 +209,7 @@ func TestTheRadarNeedsKnownAddressesAndTheAccountCounts(t *testing.T) {
 	// With no Sent folder, the account's own address is what says who "I" is.
 	f := newFixture(t, 10)
 	f.put(mailSpec{id: "q1", subject: "Question for you", from: "Gina <gina@other.test>", to: []string{"alice@example.test"}, at: day(3, 9), body: "Can you approve this?"})
-	f.syncAll()
+	f.syncEvery()
 	if got := f.radar("is:unanswered-by-me"); len(got) != 0 {
 		t.Fatalf("nobody's addresses are known: %v", got)
 	}

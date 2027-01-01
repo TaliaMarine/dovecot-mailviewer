@@ -222,6 +222,7 @@ func serve() error {
 	var ruleSvc api.AutoRuleService
 	var exportSvc api.ExportService
 	var noteSvc api.NoteService
+	var bundleSvc api.BundleService
 	var readSvc api.ReadService
 	var correspondentSvc api.CorrespondentService
 	var shelfSvc api.ShelfService
@@ -315,7 +316,7 @@ func serve() error {
 	if authSvc != nil {
 		ss := &search.Service{Users: users, Accounts: accountAddresses(pool)}
 		searchSvc, ignoreSvc, lensSvc, readSvc, tagSvc, noteSvc = ss, ss, ss, ss, ss, ss
-		caseSvc, ruleSvc = ss, ss
+		caseSvc, ruleSvc, bundleSvc = ss, ss, ss
 		correspondentSvc, shelfSvc = ss, ss
 	}
 
@@ -348,6 +349,7 @@ func serve() error {
 			Rules:          ruleSvc,
 			Exports:        exportSvc,
 			Notes:          noteSvc,
+			Bundles:        bundleSvc,
 			Read:           readSvc,
 			Correspondents: correspondentSvc,
 			Shelf:          shelfSvc,

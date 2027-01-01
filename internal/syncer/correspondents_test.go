@@ -20,7 +20,7 @@ func peopleArchive(t *testing.T) *fixture {
 	for _, m := range peopleMail() {
 		f.put(m)
 	}
-	f.syncAll()
+	f.syncEvery()
 	return f
 }
 

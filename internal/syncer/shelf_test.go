@@ -41,7 +41,7 @@ func shelfArchive(t *testing.T) *fixture {
 	} {
 		f.put(m)
 	}
-	f.syncAll()
+	f.syncEvery()
 	return f
 }
 
@@ -275,7 +275,7 @@ func TestMessagesIndexedBeforeGetTheirHashesOnTheNextRead(t *testing.T) {
 	if page.Total != 0 || page.Pending != 5 {
 		t.Fatalf("before the second reading: %d files, %d messages pending", page.Total, page.Pending)
 	}
-	f.syncAll()
+	f.syncEvery()
 	page = shelfItems(t, f, search.ShelfParams{})
 	if page.Total != 5 || page.Pending != 0 {
 		t.Fatalf("after: %d files, %d pending", page.Total, page.Pending)
