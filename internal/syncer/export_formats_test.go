@@ -299,7 +299,8 @@ func TestAnAttachmentsZipHoldsEachDistinctFileOnceAndAnIndexOfEveryMessage(t *te
 		"att3@example.test": rawWith("att3@example.test", "Files three", "another contract", testAtt{name: "contract.pdf", ctype: "application/pdf", data: other}),
 		"att4@example.test": rawFor("att4@example.test", "Files four", "no attachment at all"),
 	}
-	for id, raw := range raws {
+	for _, id := range sortedKeys(raws) { // in a fixed order: which name a file shared by two messages gets depends on it
+		raw := raws[id]
 		f.srv.add("INBOX", id, strings.SplitN(strings.SplitN(raw, "Subject: ", 2)[1], "\r\n", 2)[0])
 		f.srv.setBody(id, raw)
 	}
