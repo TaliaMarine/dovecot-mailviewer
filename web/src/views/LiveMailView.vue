@@ -327,6 +327,12 @@ function paletteCommand(id: string) {
       break
   }
 }
+/** Opens the palette, and reads the tags and cases again: some may have been made elsewhere (by an agent, say) since the page loaded. */
+function openPalette() {
+  palette.value?.show()
+  void tagState.load()
+  void caseState.load()
+}
 function openTag(t: Tag) {
   return facet(() => search.run(tagQuery(t.name)))
 }
@@ -450,7 +456,7 @@ function inField(e: KeyboardEvent): boolean {
 function onKey(e: KeyboardEvent) {
   if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
     e.preventDefault()
-    palette.value?.show()
+    openPalette()
     return
   }
   if (e.metaKey || e.ctrlKey || e.altKey || inField(e)) return

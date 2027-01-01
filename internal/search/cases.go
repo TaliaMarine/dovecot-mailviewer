@@ -256,13 +256,14 @@ func (s *Service) CaseTimeline(ctx context.Context, userID, id int64, gapDays in
 	}
 	args = append(args, id)
 	idP := fmt.Sprintf("$%d", len(args))
-	visible := fmt.Sprintf(`from case_items ci join contents c on c.id = ci.content_id where ci.case_id = %s and (c.state = 'removed' or c.id in (%s))`, idP, selSQL)
+	join := `from case_items ci join contents c on c.id = ci.content_id`
+	where := fmt.Sprintf(`where ci.case_id = %s and (c.state = 'removed' or c.id in (%s))`, idP, selSQL)
 	tl := CaseTimeline{Case: k}
 	rows, err := pool.Query(ctx, fmt.Sprintf(`select c.id, c.subject, coalesce(c.from_name, ''), coalesce(c.from_addr, ''), c.received_at, c.has_attachments,
-  coalesce(loc.mailbox, ''), c.state = 'removed', ci.note, ci.source, ci.added_at %s`+
-		` left join lateral (select m.name as mailbox from message_locations l join mailboxes m on m.id = l.mailbox_id where l.content_id = c.id and l.expunged_at is null
+  coalesce(loc.mailbox, ''), c.state = 'removed', ci.note, ci.source, ci.added_at %s
+  left join lateral (select m.name as mailbox from message_locations l join mailboxes m on m.id = l.mailbox_id where l.content_id = c.id and l.expunged_at is null
     and not m.excluded order by m.name = 'INBOX' desc, l.internal_date desc limit 1) loc on true
-  order by c.received_at, c.id limit %d`, visible, CaseTimelineMax+1), args...)
+  %s order by c.received_at, c.id limit %d`, join, where, CaseTimelineMax+1), args...)
 	if err != nil {
 		return CaseTimeline{}, err
 	}
@@ -288,7 +289,7 @@ func (s *Service) CaseTimeline(ctx context.Context, userID, id int64, gapDays in
 		}
 	}
 	var shown int
-	if err := pool.QueryRow(ctx, `select count(*) `+visible, args...).Scan(&shown); err != nil {
+	if err := pool.QueryRow(ctx, `select count(*) `+join+` `+where, args...).Scan(&shown); err != nil {
 		return CaseTimeline{}, err
 	}
 	tl.Hidden = k.Count - shown
