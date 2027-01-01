@@ -222,6 +222,7 @@ func serve() error {
 	var ruleSvc api.AutoRuleService
 	var exportSvc api.ExportService
 	var noteSvc api.NoteService
+	var bundleSvc api.BundleService
 	var readSvc api.ReadService
 	if cfg.HasRole(config.RoleAPI) || cfg.HasRole(config.RoleWorker) {
 		if cfg.IMAPAddr == "" {
@@ -313,7 +314,7 @@ func serve() error {
 	if authSvc != nil {
 		ss := &search.Service{Users: users}
 		searchSvc, ignoreSvc, lensSvc, readSvc, tagSvc, noteSvc = ss, ss, ss, ss, ss, ss
-		caseSvc, ruleSvc = ss, ss
+		caseSvc, ruleSvc, bundleSvc = ss, ss, ss
 	}
 
 	var web *webui.Handler
@@ -345,6 +346,7 @@ func serve() error {
 			Rules:          ruleSvc,
 			Exports:        exportSvc,
 			Notes:          noteSvc,
+			Bundles:        bundleSvc,
 			Read:           readSvc,
 			Limiter:        httpx.NewLimiter(cfg.RateLimitRPS, cfg.RateLimitBurst),
 			AuthLimiter:    authLimiter, // sign-in is rare: a script hammering it is not a person

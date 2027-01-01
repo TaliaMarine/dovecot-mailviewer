@@ -57,6 +57,8 @@ type Options struct {
 	Exports ExportService
 	// Notes are the person's private notes on messages. Nil leaves the endpoints out.
 	Notes NoteService
+	// Bundles sort mail by intent, with corrections for senders. Nil leaves the endpoints out.
+	Bundles BundleService
 	// Read is the app's own read state. Nil leaves the endpoints out.
 	Read ReadService
 	Log  *slog.Logger
@@ -182,6 +184,9 @@ func New(mux *http.ServeMux, b Build, opt Options) huma.API {
 	}
 	if opt.Exports != nil || opt.MailDocOnly {
 		registerExports(api, opt.Exports, log)
+	}
+	if opt.Bundles != nil || opt.MailDocOnly {
+		registerBundles(api, opt.Bundles, log)
 	}
 	if opt.Read != nil || opt.MailDocOnly {
 		registerRead(api, opt.Read, log)

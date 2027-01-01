@@ -82,6 +82,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/bundles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The bundles, with how many messages each holds
+         * @description Every bundle of docs/spec/06 §2. The counts are planned like a search: hidden mail is never counted, and with q they follow the query, leaving out its own bundle: terms.
+         */
+        get: operations["list-bundles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bundles/overrides": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The person's corrections */
+        get: operations["list-bundle-overrides"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bundles/overrides/{sender}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Say which bundle a sender's mail is in ("This is Human")
+         * @description The correction wins over the scorer for every message from the address, at once for the ones that are here and for the ones that come. The answer says how many messages changed bundle. It stays in the app: nothing is written to the mail server.
+         */
+        put: operations["put-bundle-override"];
+        post?: never;
+        /**
+         * Take a correction away
+         * @description The sender's mail is scored by the rules again, at once. The answer says how many messages changed bundle.
+         */
+        delete: operations["delete-bundle-override"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cases": {
         parameters: {
             query?: never;
@@ -534,6 +595,26 @@ export interface paths {
          * @description Always sent as a download, never rendered, with a content type that cannot run in the browser.
          */
         get: operations["get-attachment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/messages/{id}/bundle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The bundle of a message and why
+         * @description 404 when the message is not in the index, has not been sorted yet, or is hidden.
+         */
+        get: operations["get-message-bundle"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1108,6 +1189,69 @@ export interface components {
             action: components["schemas"]["BulkActionIn"];
             selection: components["schemas"]["BulkSelection"];
         };
+        BundleEntry: {
+            /** @description One sentence on what the bundle holds. */
+            about: string;
+            automatic: boolean;
+            /**
+             * Format: int64
+             * @description Messages in it among those the query matches, not counting hidden mail.
+             */
+            count: number;
+            /** @example Receipts and invoices */
+            label: string;
+            /**
+             * @description What bundle: takes in a search.
+             * @enum {string}
+             */
+            name: "human" | "newsletters" | "receipts" | "notifications" | "outreach" | "security" | "calendar" | "personal";
+        };
+        BundleOverride: {
+            /** @enum {string} */
+            bundle: "human" | "newsletters" | "receipts" | "notifications" | "outreach" | "security" | "calendar" | "personal";
+            /** Format: date-time */
+            created_at: string;
+            sender: string;
+        };
+        BundleOverrideResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/BundleOverrideResult.json
+             */
+            readonly $schema?: string;
+            /**
+             * @description The sender's bundle now. After clearing, what the scorer says of their newest message.
+             * @enum {string}
+             */
+            bundle?: "human" | "newsletters" | "receipts" | "notifications" | "outreach" | "security" | "calendar" | "personal";
+            /**
+             * Format: int64
+             * @description Of those, the messages that are in another bundle than before.
+             */
+            changed: number;
+            /**
+             * Format: int64
+             * @description Messages from the sender that are shown (hidden mail is not counted).
+             */
+            matched: number;
+            sender: string;
+        };
+        BundlesOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/BundlesOutputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Every bundle, in the order of the sidebar. */
+            bundles: components["schemas"]["BundleEntry"][];
+            /**
+             * Format: int64
+             * @description Messages that wait to be sorted (their text has been read, and the scorer has not looked at them yet).
+             */
+            pending: number;
+        };
         Case: {
             /**
              * Format: uri
@@ -1603,6 +1747,35 @@ export interface components {
             /** Format: date-time */
             session_expires_at: string;
         };
+        MessageBundle: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/MessageBundle.json
+             */
+            readonly $schema?: string;
+            /** @enum {string} */
+            bundle: "human" | "newsletters" | "receipts" | "notifications" | "outreach" | "security" | "calendar" | "personal";
+            /**
+             * Format: double
+             * @description How sure the scorer is. Below 0.8 the rules are unsure. A correction is 1.
+             */
+            confidence: number;
+            label: string;
+            /** @description The sender has a correction. */
+            overridden: boolean;
+            /** Format: date-time */
+            scored_at: string;
+            /** @description The address a correction would be for. */
+            sender?: string;
+            /**
+             * @description rules: the scorer decided. override: the person corrected the sender.
+             * @enum {string}
+             */
+            source: "rules" | "override";
+            /** @description The features that drove the result, strongest first, in words. */
+            why: string[];
+        };
         MessageDetail: {
             /**
              * Format: uri
@@ -1708,6 +1881,25 @@ export interface components {
             readonly $schema?: string;
             /** @description The note. It stays in the app: nothing is written to the mail server. */
             text: string;
+        };
+        OverridePutInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/OverridePutInputBody.json
+             */
+            readonly $schema?: string;
+            /** @enum {string} */
+            bundle: "human" | "newsletters" | "receipts" | "notifications" | "outreach" | "security" | "calendar" | "personal";
+        };
+        OverridesOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/OverridesOutputBody.json
+             */
+            readonly $schema?: string;
+            overrides: components["schemas"]["BundleOverride"][];
         };
         ParseOutputBody: {
             /**
@@ -2204,6 +2396,135 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BulkBatch"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-bundles": {
+        parameters: {
+            query?: {
+                /** @description The search so far. Empty means all mail. Its own bundle: terms are left out of the counts. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BundlesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-bundle-overrides": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverridesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "put-bundle-override": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The sender's email address. */
+                sender: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OverridePutInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BundleOverrideResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-bundle-override": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The sender's email address. */
+                sender: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BundleOverrideResult"];
                 };
             };
             /** @description Error */
@@ -3511,6 +3832,38 @@ export interface operations {
             };
             /** @description Bad Gateway */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-message-bundle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The id of the message, as the search results and the folder list give it. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageBundle"];
+                };
+            };
+            /** @description Error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
