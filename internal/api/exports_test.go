@@ -23,6 +23,7 @@ type fakeExports struct {
 	err     error
 	sel     search.Selection
 	format  string
+	opts    syncer.ExportOptions
 	deleted int64
 	body    string
 }
@@ -31,8 +32,8 @@ func (f *fakeExports) info(state string) syncer.ExportInfo {
 	return syncer.ExportInfo{ID: 3, Format: "mbox", State: state, Total: 120, Done: 40, Filename: "franking-export-20261210-101500.mbox", Size: int64(len(f.body)),
 		CreatedAt: time.Date(2026, 12, 10, 10, 15, 0, 0, time.UTC), ExpiresAt: time.Date(2026, 12, 13, 10, 15, 0, 0, time.UTC)}
 }
-func (f *fakeExports) Create(_ context.Context, _ int64, sel search.Selection, format string) (syncer.ExportInfo, error) {
-	f.sel, f.format = sel, format
+func (f *fakeExports) CreateWith(_ context.Context, _ int64, sel search.Selection, format string, opts syncer.ExportOptions) (syncer.ExportInfo, error) {
+	f.sel, f.format, f.opts = sel, format, opts
 	return f.info("queued"), f.err
 }
 func (f *fakeExports) Get(context.Context, int64, int64) (syncer.ExportInfo, error) {
@@ -94,7 +95,7 @@ func TestAnExportIsStartedPolledListedAndDeleted(t *testing.T) {
 	if w := exportServe(t, f, true, "DELETE", "/exports/3", ""); w.Code != 204 || f.deleted != 3 {
 		t.Fatalf("%d", w.Code)
 	}
-	if w := exportServe(t, f, true, "POST", "/exports", `{"selection":{"query":"a"},"format":"pdf"}`); w.Code != 422 {
+	if w := exportServe(t, f, true, "POST", "/exports", `{"selection":{"query":"a"},"format":"docx"}`); w.Code != 422 {
 		t.Errorf("a format that is not offered is refused by the schema: %d", w.Code)
 	}
 }
@@ -116,10 +117,27 @@ func TestADownloadIsAnAttachmentThatIsNeverSniffed(t *testing.T) {
 func TestWhatCanGoWrongWithAnExportSaysSo(t *testing.T) {
 	for err, want := range map[error]int{
 		syncer.ErrExportEmpty: 400, syncer.ErrExportTooLarge: 413, syncer.ErrExportNotFound: 404, syncer.ErrExportNotReady: 409, syncer.ErrExportExpired: 410,
-		search.ErrSelection: 400, syncer.ErrExportFormat: 400,
+		search.ErrSelection: 400, syncer.ErrExportFormat: 400, syncer.ErrExportOptions: 400, syncer.ErrExportFormatLimit: 413,
 	} {
 		if w := exportServe(t, &fakeExports{err: err}, true, "GET", "/exports/3", ""); w.Code != want {
 			t.Errorf("%v: %d, want %d", err, w.Code, want)
 		}
+	}
+}
+
+func TestTheNewFormatsAndTheirOptionsAreAccepted(t *testing.T) {
+	for _, format := range []string{"xlsx", "maildir-zip", "attachments-zip", "pdf"} {
+		f := &fakeExports{}
+		w := exportServe(t, f, true, "POST", "/exports", `{"selection":{"query":"a"},"format":"`+format+`"}`)
+		if w.Code != 202 || f.format != format {
+			t.Errorf("%s: %d %s", format, w.Code, w.Body)
+		}
+	}
+	f := &fakeExports{}
+	if w := exportServe(t, f, true, "POST", "/exports", `{"selection":{"query":"a"},"format":"attachments-zip","options":{"layout":"by-message"}}`); w.Code != 202 || f.opts.Layout != "by-message" {
+		t.Fatalf("%d %s %+v", w.Code, w.Body, f.opts)
+	}
+	if w := exportServe(t, &fakeExports{}, true, "POST", "/exports", `{"selection":{"query":"a"},"format":"attachments-zip","options":{"layout":"nested"}}`); w.Code != 422 {
+		t.Errorf("a layout that does not exist is refused by the schema: %d", w.Code)
 	}
 }

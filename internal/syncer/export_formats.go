@@ -6,11 +6,14 @@ import (
 	"bytes"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/search"
 )
 
 // exportRow is what a message contributes to an export: its metadata, and, for the formats that carry the message, its source.
@@ -26,6 +29,8 @@ type exportRow struct {
 	SizeBytes  int64
 	Mailbox    string
 	Tags       []string
+	Flags      []string // the IMAP flags of the copy that is exported: \Seen, \Flagged ...
+	Delimiter  string   // the folder's hierarchy delimiter
 
 	uidvalidity uint32
 	uid         uint32
@@ -37,10 +42,64 @@ var ExportFormats = map[string]struct{ Ext, Type string }{
 	"mbox":    {".mbox", "application/mbox"},
 	"csv":     {".csv", "text/csv; charset=utf-8"},
 	"json":    {".json", "application/json"},
+	// EXP-6 to EXP-9
+	"xlsx":            {".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},
+	"maildir-zip":     {".zip", "application/zip"},
+	"attachments-zip": {".zip", "application/zip"},
+	"pdf":             {".pdf", "application/pdf"},
 }
 
-// needsRaw says whether a format carries the messages themselves, which have to be fetched from the mail server.
-func needsRaw(format string) bool { return format == "eml-zip" || format == "mbox" }
+// needsRaw says whether a format carries the messages themselves, or something read from them, so that they have to be
+// fetched from the mail server.
+func needsRaw(format string) bool {
+	switch format {
+	case "eml-zip", "mbox", "maildir-zip", "attachments-zip", "pdf":
+		return true
+	}
+	return false
+}
+
+// ExportOptions is what a format lets the person choose.
+type ExportOptions struct {
+	// Layout is for the attachments zip: "flat" (the default) or "by-message".
+	Layout string `json:"layout,omitempty"`
+}
+
+// Layouts of the attachments zip.
+const (
+	LayoutFlat      = "flat"
+	LayoutByMessage = "by-message"
+)
+
+// ErrExportOptions means an option is not one the format has.
+var ErrExportOptions = errors.New("syncer: that option does not belong to this format")
+
+// checkOptions accepts the options of a format, and fills in the defaults.
+func checkOptions(format string, o ExportOptions) (ExportOptions, error) {
+	if format == "attachments-zip" {
+		switch o.Layout {
+		case "":
+			o.Layout = LayoutFlat
+		case LayoutFlat, LayoutByMessage:
+		default:
+			return o, ErrExportOptions
+		}
+		return o, nil
+	}
+	if o.Layout != "" {
+		return o, ErrExportOptions
+	}
+	return o, nil
+}
+
+// writerEnv is what a writer may need besides the messages.
+type writerEnv struct {
+	Opts ExportOptions
+	Sel  search.Selection
+	Now  time.Time
+	// Spool opens a scratch file for a writer that cannot hold something in memory. close removes it.
+	Spool func() (*spoolFile, error)
+}
 
 // exportWriter writes the messages of an export one at a time, so that the whole is never held in memory.
 type exportWriter interface {
@@ -48,7 +107,7 @@ type exportWriter interface {
 	close() error
 }
 
-func newExportWriter(format string, w io.Writer) (exportWriter, error) {
+func newExportWriter(format string, w io.Writer, env writerEnv) (exportWriter, error) {
 	switch format {
 	case "eml-zip":
 		return &zipExport{zw: zip.NewWriter(w), used: map[string]bool{}}, nil
@@ -56,9 +115,17 @@ func newExportWriter(format string, w io.Writer) (exportWriter, error) {
 		return &mboxExport{w: bufio.NewWriterSize(w, 256<<10)}, nil
 	case "csv":
 		c := &csvExport{w: csv.NewWriter(w)}
-		return c, c.w.Write([]string{"id", "date", "received", "from_name", "from_address", "to", "subject", "folder", "size_bytes", "message_id", "tags"})
+		return c, c.w.Write(metaHeader)
 	case "json":
 		return &jsonExport{w: bufio.NewWriter(w)}, nil
+	case "xlsx":
+		return newXLSX(w)
+	case "maildir-zip":
+		return newMaildir(w), nil
+	case "attachments-zip":
+		return newAttachmentsZip(w, env)
+	case "pdf":
+		return newPDF(w, env)
 	}
 	return nil, ErrExportFormat
 }
@@ -169,10 +236,7 @@ func dateOf(r exportRow) string {
 }
 
 func (c *csvExport) add(r exportRow, _ []byte) error {
-	return c.w.Write([]string{
-		fmt.Sprint(r.ID), dateOf(r), r.ReceivedAt.UTC().Format(time.RFC3339), safeCell(r.FromName), safeCell(r.FromAddr),
-		safeCell(strings.Join(r.To, "; ")), safeCell(r.Subject), safeCell(r.Mailbox), fmt.Sprint(r.SizeBytes), safeCell(r.MessageID), safeCell(strings.Join(r.Tags, "; ")),
-	})
+	return c.w.Write(metaCells(r))
 }
 
 func (c *csvExport) close() error {

@@ -18,7 +18,7 @@ import (
 
 // ExportService is what the export endpoints need (docs/spec/09).
 type ExportService interface {
-	Create(ctx context.Context, userID int64, sel search.Selection, format string) (syncer.ExportInfo, error)
+	CreateWith(ctx context.Context, userID int64, sel search.Selection, format string, opts syncer.ExportOptions) (syncer.ExportInfo, error)
 	Get(ctx context.Context, userID, id int64) (syncer.ExportInfo, error)
 	List(ctx context.Context, userID int64, limit int) ([]syncer.ExportInfo, error)
 	Delete(ctx context.Context, userID, id int64) error
@@ -26,11 +26,17 @@ type ExportService interface {
 	Download(ctx context.Context, userID, id int64) (io.ReadCloser, syncer.ExportInfo, error)
 }
 
+// ExportOptions is what a format lets the person choose.
+type ExportOptions struct {
+	Layout string `json:"layout,omitempty" enum:"flat,by-message" doc:"Attachments zip only. flat (the default): every file at the top of the zip. by-message: each file in a folder named after the first message that carried it."`
+}
+
 // Export is a selection written to a file by a job.
 type Export struct {
 	ID         int64         `json:"id"`
-	Format     string        `json:"format" enum:"eml-zip,mbox,csv,json"`
+	Format     string        `json:"format" enum:"eml-zip,mbox,csv,json,xlsx,maildir-zip,attachments-zip,pdf"`
 	Selection  BulkSelection `json:"selection"`
+	Options    ExportOptions `json:"options"`
 	State      string        `json:"state" enum:"queued,running,done,failed"`
 	Total      int           `json:"total" doc:"Messages in the selection when the job started."`
 	Done       int           `json:"done" doc:"Messages written so far."`
@@ -46,7 +52,8 @@ type Export struct {
 func exportOut(x syncer.ExportInfo) Export {
 	return Export{
 		ID: x.ID, Format: x.Format, Selection: BulkSelection{Query: x.Selection.Query, IDs: x.Selection.IDs, ExcludeIDs: x.Selection.ExcludeIDs},
-		State: x.State, Total: x.Total, Done: x.Done, Missing: x.Missing, Filename: x.Filename, Size: x.Size, Error: x.Error,
+		Options: ExportOptions{Layout: x.Options.Layout},
+		State:   x.State, Total: x.Total, Done: x.Done, Missing: x.Missing, Filename: x.Filename, Size: x.Size, Error: x.Error,
 		CreatedAt: x.CreatedAt, FinishedAt: x.FinishedAt, ExpiresAt: x.ExpiresAt,
 	}
 }
@@ -54,7 +61,8 @@ func exportOut(x syncer.ExportInfo) Export {
 type exportCreateInput struct {
 	Body struct {
 		Selection BulkSelection `json:"selection"`
-		Format    string        `json:"format" enum:"eml-zip,mbox,csv,json" doc:"eml-zip: one .eml per message in a zip, byte for byte what the server holds. mbox: one mboxrd file. csv and json: the metadata only."`
+		Format    string        `json:"format" enum:"eml-zip,mbox,csv,json,xlsx,maildir-zip,attachments-zip,pdf" doc:"eml-zip: one .eml per message in a zip, byte for byte what the server holds. mbox: one mboxrd file. maildir-zip: the messages byte for byte in Maildir folders (cur, new, tmp) in a zip, with their flags in the file names. csv, xlsx and json: the metadata only. attachments-zip: the attachments of the messages, one file for each distinct content, with an _index.csv. pdf: the messages as text, with a cover page, contents, bookmarks and page numbers (at most 500 messages)."`
+		Options   ExportOptions `json:"options,omitempty" doc:"What the format lets the person choose. Only the attachments zip has any: layout."`
 	}
 }
 
@@ -99,6 +107,10 @@ func registerExports(api huma.API, svc ExportService, log *slog.Logger) {
 		switch {
 		case errors.Is(err, syncer.ExportErrFormat()):
 			return huma.Error400BadRequest("That is not a format an export can be written in.")
+		case errors.Is(err, syncer.ErrExportOptions):
+			return huma.Error400BadRequest("That option does not belong to this format.")
+		case errors.Is(err, syncer.ErrExportFormatLimit):
+			return huma.Error413RequestEntityTooLarge("A PDF holds at most 500 messages. Narrow the search, or use another format.")
 		case errors.Is(err, search.ErrSelection):
 			return huma.Error400BadRequest("Select messages with a search, or with a list of up to 10,000 ids, and not both.")
 		case errors.Is(err, syncer.ErrExportEmpty):
@@ -127,7 +139,7 @@ func registerExports(api huma.API, svc ExportService, log *slog.Logger) {
 			return nil, err
 		}
 		sel := search.Selection{Query: in.Body.Selection.Query, IDs: in.Body.Selection.IDs, ExcludeIDs: in.Body.Selection.ExcludeIDs}
-		x, err := svc.Create(ctx, uid, sel, in.Body.Format)
+		x, err := svc.CreateWith(ctx, uid, sel, in.Body.Format, syncer.ExportOptions{Layout: in.Body.Options.Layout})
 		if err != nil {
 			return nil, fail(err)
 		}

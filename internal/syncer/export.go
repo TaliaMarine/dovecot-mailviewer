@@ -61,6 +61,7 @@ type ExportInfo struct {
 	ID         int64
 	Format     string
 	Selection  search.Selection
+	Options    ExportOptions
 	State      string // queued, running, done or failed
 	Total      int
 	Done       int
@@ -83,6 +84,7 @@ type Exports struct {
 	Dir     string
 	TTL     time.Duration // how long an export is kept. Default 72 hours.
 	Max     int           // the most messages one export may hold. Default 50,000.
+	PDFMax  int           // the most messages one PDF may hold. Default ExportPDFMax.
 	Enqueue ExportEnqueuer
 	Log     *slog.Logger
 
@@ -99,6 +101,9 @@ func (e *Exports) Open() error {
 	}
 	if e.Max <= 0 {
 		e.Max = DefaultExportMax
+	}
+	if e.PDFMax <= 0 {
+		e.PDFMax = ExportPDFMax
 	}
 	if e.Log == nil {
 		e.Log = slog.Default()
@@ -125,10 +130,19 @@ func userDir(userID int64) string { return "u" + strconv.FormatInt(userID, 10) }
 
 func (e *Exports) searchSvc() *search.Service { return &search.Service{Users: e.Sy.users} }
 
-// Create checks a selection and queues the job that writes it.
+// Create checks a selection and queues the job that writes it, with the format's default options.
 func (e *Exports) Create(ctx context.Context, userID int64, sel search.Selection, format string) (ExportInfo, error) {
+	return e.CreateWith(ctx, userID, sel, format, ExportOptions{})
+}
+
+// CreateWith is Create with the options the person chose for the format.
+func (e *Exports) CreateWith(ctx context.Context, userID int64, sel search.Selection, format string, opts ExportOptions) (ExportInfo, error) {
 	if _, ok := ExportFormats[format]; !ok {
 		return ExportInfo{}, ErrExportFormat
+	}
+	opts, err := checkOptions(format, opts)
+	if err != nil {
+		return ExportInfo{}, err
 	}
 	ids, err := e.searchSvc().SelectionIDs(ctx, userID, sel, e.Max)
 	switch {
@@ -138,6 +152,8 @@ func (e *Exports) Create(ctx context.Context, userID int64, sel search.Selection
 		return ExportInfo{}, err
 	case len(ids) == 0:
 		return ExportInfo{}, ErrExportEmpty
+	case format == "pdf" && len(ids) > e.PDFMax:
+		return ExportInfo{}, ErrExportFormatLimit
 	}
 	pool, err := e.Sy.users.For(ctx, userID)
 	if err != nil {
@@ -145,9 +161,10 @@ func (e *Exports) Create(ctx context.Context, userID int64, sel search.Selection
 	}
 	e.sweep(ctx, pool, userID)
 	raw, _ := json.Marshal(sel)
+	rawOpts, _ := json.Marshal(opts)
 	var id int64
-	if err := pool.QueryRow(ctx, `insert into exports (format, selection, total, expires_at) values ($1, $2, $3, now() + $4::interval) returning id`,
-		format, raw, len(ids), fmt.Sprintf("%d seconds", int(e.TTL.Seconds()))).Scan(&id); err != nil {
+	if err := pool.QueryRow(ctx, `insert into exports (format, selection, options, total, expires_at) values ($1, $2, $3, $4, now() + $5::interval) returning id`,
+		format, raw, rawOpts, len(ids), fmt.Sprintf("%d seconds", int(e.TTL.Seconds()))).Scan(&id); err != nil {
 		return ExportInfo{}, err
 	}
 	if err := e.Enqueue(ctx, userID, id); err != nil {
@@ -157,14 +174,15 @@ func (e *Exports) Create(ctx context.Context, userID int64, sel search.Selection
 	return e.Get(ctx, userID, id)
 }
 
-const exportCols = `id, format, selection, state, total, done, missing, coalesce(filename, ''), coalesce(size_bytes, 0), coalesce(error, ''), created_at, finished_at, expires_at`
+const exportCols = `id, format, selection, options, state, total, done, missing, coalesce(filename, ''), coalesce(size_bytes, 0), coalesce(error, ''), created_at, finished_at, expires_at`
 
 func scanExport(row pgx.Row) (ExportInfo, error) {
 	var x ExportInfo
-	var raw []byte
-	err := row.Scan(&x.ID, &x.Format, &raw, &x.State, &x.Total, &x.Done, &x.Missing, &x.Filename, &x.Size, &x.Error, &x.CreatedAt, &x.FinishedAt, &x.ExpiresAt)
+	var raw, opts []byte
+	err := row.Scan(&x.ID, &x.Format, &raw, &opts, &x.State, &x.Total, &x.Done, &x.Missing, &x.Filename, &x.Size, &x.Error, &x.CreatedAt, &x.FinishedAt, &x.ExpiresAt)
 	if err == nil {
 		_ = json.Unmarshal(raw, &x.Selection)
+		_ = json.Unmarshal(opts, &x.Options)
 	}
 	return x, err
 }
@@ -332,6 +350,8 @@ func (e *Exports) fail(ctx context.Context, pool *pgxpool.Pool, userID, id int64
 	msg := "the export could not be written"
 	if errors.Is(cause, ErrExportTooLarge) {
 		msg = fmt.Sprintf("the selection holds more than %d messages", e.Max)
+	} else if errors.Is(cause, ErrExportFormatLimit) {
+		msg = fmt.Sprintf("a PDF holds at most %d messages", ExportPDFMax)
 	} else if errors.Is(cause, context.DeadlineExceeded) || errors.Is(cause, context.Canceled) {
 		msg = "the export was interrupted"
 	}
@@ -382,16 +402,28 @@ func (e *Exports) Run(ctx context.Context, userID, id int64) error {
 		e.fail(ctx, pool, userID, id, "", err)
 		return nil
 	}
-	w, err := newExportWriter(x.Format, file)
+	if x.Format == "pdf" && len(ids) > e.PDFMax {
+		_ = file.Close()
+		e.fail(ctx, pool, userID, id, rel, ErrExportFormatLimit)
+		return nil
+	}
+	w, err := newExportWriter(x.Format, file, writerEnv{Opts: x.Options, Sel: x.Selection, Now: time.Now(), Spool: e.spool(userID)})
 	if err != nil {
 		_ = file.Close()
 		e.fail(ctx, pool, userID, id, rel, err)
 		return nil
 	}
+	// A writer with scratch files lets them go when the export fails.
+	abort := func() {
+		if a, ok := w.(aborter); ok {
+			a.abort()
+		}
+	}
 
 	done, missing := 0, 0
 	for start := 0; start < len(ids); start += 200 {
 		if err := ctx.Err(); err != nil {
+			abort()
 			_ = file.Close()
 			e.fail(ctx, pool, userID, id, rel, err)
 			return nil
@@ -399,6 +431,7 @@ func (e *Exports) Run(ctx context.Context, userID, id int64) error {
 		chunk := ids[start:min(start+200, len(ids))]
 		rows, err := e.rowsFor(ctx, pool, chunk)
 		if err != nil {
+			abort()
 			_ = file.Close()
 			e.fail(ctx, pool, userID, id, rel, err)
 			return nil
@@ -408,6 +441,7 @@ func (e *Exports) Run(ctx context.Context, userID, id int64) error {
 		done += written
 		missing += lost
 		if err != nil {
+			abort()
 			_ = file.Close()
 			e.fail(ctx, pool, userID, id, rel, err)
 			return nil
@@ -415,6 +449,7 @@ func (e *Exports) Run(ctx context.Context, userID, id int64) error {
 		_, _ = pool.Exec(ctx, `update exports set done = $2, missing = $3 where id = $1`, id, done, missing)
 	}
 	if err := w.close(); err != nil {
+		abort()
 		_ = file.Close()
 		e.fail(ctx, pool, userID, id, rel, err)
 		return nil
@@ -453,11 +488,11 @@ func ignoreExist(err error) error {
 func (e *Exports) rowsFor(ctx context.Context, pool *pgxpool.Pool, ids []int64) ([]exportRow, error) {
 	rows, err := pool.Query(ctx, `
 select c.id, c.sent_at, c.received_at, coalesce(c.subject, ''), coalesce(c.from_name, ''), coalesce(c.from_addr, ''), c.to_addrs, coalesce(c.message_id, ''),
-  coalesce(c.size_bytes, 0), loc.mailbox, loc.uidvalidity, loc.uid,
+  coalesce(c.size_bytes, 0), loc.mailbox, loc.delimiter, loc.flags, loc.uidvalidity, loc.uid,
   coalesce((select array_agg(t.name order by lower(t.name)) from content_tags ct join tags t on t.id = ct.tag_id where ct.content_id = c.id), '{}')
 from contents c
 join lateral (
-  select m.name as mailbox, l.uidvalidity, l.uid
+  select m.name as mailbox, coalesce(m.delimiter, '') as delimiter, l.flags, l.uidvalidity, l.uid
   from message_locations l join mailboxes m on m.id = l.mailbox_id
   where l.content_id = c.id and l.expunged_at is null and not m.excluded
   order by m.name = 'INBOX' desc, l.internal_date desc limit 1
@@ -472,7 +507,7 @@ where c.id = any($1::bigint[]) order by c.received_at, c.id`, ids)
 		var r exportRow
 		var toRaw []byte
 		var uv, uid int64
-		if err := rows.Scan(&r.ID, &r.SentAt, &r.ReceivedAt, &r.Subject, &r.FromName, &r.FromAddr, &toRaw, &r.MessageID, &r.SizeBytes, &r.Mailbox, &uv, &uid, &r.Tags); err != nil {
+		if err := rows.Scan(&r.ID, &r.SentAt, &r.ReceivedAt, &r.Subject, &r.FromName, &r.FromAddr, &toRaw, &r.MessageID, &r.SizeBytes, &r.Mailbox, &r.Delimiter, &r.Flags, &uv, &uid, &r.Tags); err != nil {
 			return nil, err
 		}
 		r.uidvalidity, r.uid = uint32(uv), uint32(uid)
