@@ -12,6 +12,9 @@ import FrkUserMenu from '@/components/frk/FrkUserMenu.vue'
 import LiveFacetRail from '@/components/frk/LiveFacetRail.vue'
 import LiveLensDialog from '@/components/frk/LiveLensDialog.vue'
 import LiveLensList from '@/components/frk/LiveLensList.vue'
+import LiveCorrespondents from '@/components/frk/LiveCorrespondents.vue'
+import LiveShelf from '@/components/frk/LiveShelf.vue'
+import LiveViewNav, { type Place } from '@/components/frk/LiveViewNav.vue'
 import LiveExportDialog from '@/components/frk/LiveExportDialog.vue'
 import LiveExportList from '@/components/frk/LiveExportList.vue'
 import LiveNote from '@/components/frk/LiveNote.vue'
@@ -82,6 +85,24 @@ const sidebarOpen = useStorage('frk.sidebar.open', true)
 const sidebarOverlay = ref(false)
 const readerOpen = ref(false) // full-screen reader on phones
 
+/** Which place the main area shows: the mail, the people in it, or its attachments. It lives in the address (`v`). */
+const view = ref<Place>(route.query.v === 'people' || route.query.v === 'shelf' ? route.query.v : 'mail')
+async function openPlace(p: Place) {
+  view.value = p
+  sidebarOverlay.value = false
+  await router.replace({ query: { ...route.query, v: p === 'mail' ? undefined : p } })
+}
+/** A search asked for from the people or the shelf: go to the mail and run it. */
+async function searchFrom(q: string) {
+  await openPlace('mail')
+  await facet(() => search.run(q))
+}
+/** Open a message that the shelf pointed at, in the mail. */
+async function jumpTo(id: string) {
+  await openPlace('mail')
+  await choose(id, true)
+}
+
 const mainEl = ref<HTMLElement>()
 const { width: mainW } = useBoxSize(mainEl)
 const listMax = computed(() => Math.max(420, mainW.value - 480 - 1))
@@ -97,6 +118,7 @@ function pushState() {
 // Searching: the box runs the query on Enter; the facets and the timeline edit the query and run it again.
 // The address is written as the query is set, not when the results arrive, so that a reload at any moment keeps it.
 async function runSearch() {
+  view.value = 'mail'
   const running = search.submit()
   pushState()
   await running
@@ -109,6 +131,7 @@ async function clearSearch() {
   searchBox.value?.focus()
 }
 async function facet(edit: () => Promise<void>) {
+  view.value = 'mail'
   const running = edit()
   pushState()
   await running
@@ -195,6 +218,7 @@ const fmtCount = (n: number) => n.toLocaleString('en')
 
 /** Opens a lens: its query goes in the search box and runs, and the lens is noted as looked at (so "new" starts again). */
 async function openLens(l: Lens) {
+  view.value = 'mail'
   sidebarOverlay.value = false
   const running = search.run(l.query)
   pushState()
@@ -285,6 +309,7 @@ function toggleIgnoredView() {
 }
 
 async function open(name: string) {
+  view.value = 'mail'
   sidebarOverlay.value = false
   readerOpen.value = false
   await mail.openFolder(name)
@@ -383,7 +408,7 @@ function inField(e: KeyboardEvent): boolean {
 }
 
 function onKey(e: KeyboardEvent) {
-  if (e.metaKey || e.ctrlKey || e.altKey || inField(e)) return
+  if (e.metaKey || e.ctrlKey || e.altKey || inField(e) || view.value !== 'mail') return
   switch (e.key) {
     case 'j':
     case 'ArrowDown':
@@ -513,6 +538,7 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
     <div class="body">
       <aside v-if="showSidebar" class="sidebar" :style="{ width: `${sidebarWidth}px` }">
         <div class="sidecol">
+          <LiveViewNav :view="view" @open="openPlace" />
           <LiveLensList
             :lenses="lensList"
             :templates="lensTemplates"
@@ -546,6 +572,7 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
         <div class="scrim" @click="sidebarOverlay = false" />
         <aside class="sidebar overlay">
           <div class="sidecol">
+            <LiveViewNav :view="view" @open="openPlace" />
             <LiveLensList
               :lenses="lensList"
               :templates="lensTemplates"
@@ -576,7 +603,7 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
         </aside>
       </template>
 
-      <main ref="mainEl" class="main">
+      <main v-if="view === 'mail'" ref="mainEl" class="main">
         <section class="listpane" aria-label="Messages" :style="smAndDown ? { flex: 1 } : { width: `${Math.min(listWidth, listMax)}px`, flex: 'none' }">
           <div class="listhead">
             <h1 class="title">{{ folderTitle }}</h1>
@@ -687,6 +714,10 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
             <template #note><LiveNote :message-id="mail.selectedId.value" @changed="noteChanged" /></template>
           </LiveReader>
         </section>
+      </main>
+      <main v-else class="main">
+        <LiveCorrespondents v-if="view === 'people'" @search="searchFrom" />
+        <LiveShelf v-else @jump="jumpTo" />
       </main>
     </div>
   </div>
