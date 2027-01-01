@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -46,12 +47,6 @@ type CorrespondentCard struct {
 	VIP            bool
 }
 
-// messagesWith is the condition, on a message aliased c, that it is between the person and the address in $addr: from them, or from you
-// to them.
-func messagesWith(addr, me string) string {
-	return fmt.Sprintf(`(lower(c.from_addr) = %[1]s or (lower(c.from_addr) = any(%[2]s) and exists (select 1 from jsonb_array_elements(c.to_addrs || c.cc_addrs) a where lower(a->>'addr') = %[1]s)))`, addr, me)
-}
-
 // Correspondent returns the card of one address. It fails with ErrNoCorrespondent when no shown mail is between you and that address
 // (and the address is not a VIP).
 func (s *Service) Correspondent(ctx context.Context, userID int64, address string) (CorrespondentCard, error) {
@@ -85,76 +80,63 @@ func (s *Service) Correspondent(ctx context.Context, userID int64, address strin
 		return card, err
 	}
 	a, me := c.arg(addr), c.arg(self)+"::text[]"
+	// The messages between the two of you, found from the index of senders (theirs) and from your own mail (yours), each once.
 	base := fmt.Sprintf(`with sel as (
-  select c.id, c.thread_id, c.received_at, c.from_name, c.to_addrs, c.cc_addrs, (lower(c.from_addr) = %[1]s) as theirs
-  from contents c where %[2]s and %[3]s and %[4]s
-)`, a, where, visible, messagesWith(a, me))
+  select c.id, c.thread_id, c.received_at, c.from_name, c.to_addrs, c.cc_addrs, true as theirs
+  from contents c where lower(c.from_addr) = %[1]s and %[2]s and %[3]s
+  union all
+  select c.id, c.thread_id, c.received_at, c.from_name, c.to_addrs, c.cc_addrs, false
+  from contents c where lower(c.from_addr) = any(%[4]s) and %[2]s and %[3]s
+    and exists (select 1 from jsonb_array_elements(c.to_addrs || c.cc_addrs) x where lower(x->>'addr') = %[1]s)
+)`, a, where, visible, me)
 
-	// Counts, first and last, threads.
-	if err := pool.QueryRow(ctx, base+`
-select count(*) filter (where theirs)::int, count(*) filter (where not theirs)::int, coalesce(min(received_at), 'epoch'), coalesce(max(received_at), 'epoch'),
-  count(distinct coalesce(thread_id, -id))::int from sel`, c.args...).Scan(&card.Received, &card.Sent, &card.FirstAt, &card.LastAt, &card.Threads); err != nil {
-		return card, err
-	}
-	if err := pool.QueryRow(ctx, "select exists (select 1 from vips where address = $1)", addr).Scan(&card.VIP); err != nil {
+	// Everything the card counts, in one statement: the messages are found once.
+	var names, monthly []byte
+	if err := pool.QueryRow(ctx, base+fmt.Sprintf(`
+select
+  (select count(*) from sel where theirs)::int, (select count(*) from sel where not theirs)::int,
+  coalesce((select min(received_at) from sel), 'epoch'), coalesce((select max(received_at) from sel), 'epoch'),
+  (select count(distinct coalesce(thread_id, -id)) from sel)::int,
+  (select coalesce(jsonb_agg(jsonb_build_object('name', n, 'count', k) order by k desc, n), '[]') from (
+     select n, count(*) as k from (
+       select s.from_name as n from sel s where s.theirs
+       union all
+       select x->>'name' from sel s cross join lateral jsonb_array_elements(s.to_addrs || s.cc_addrs) x where not s.theirs and lower(x->>'addr') = %[1]s
+     ) z where coalesce(n, '') <> '' group by n order by 2 desc, 1 limit 10) y),
+  (select coalesce(jsonb_agg(jsonb_build_object('month', month, 'received', received, 'sent', sent) order by month), '[]') from (
+     select to_char(date_trunc('month', received_at at time zone 'UTC'), 'YYYY-MM') as month, count(*) filter (where theirs)::int as received,
+       count(*) filter (where not theirs)::int as sent from sel group by 1 order by 1 desc limit 60) y),
+  (select count(distinct at.sha256)::int from attachments at join sel s on s.id = at.content_id where at.sha256 is not null),
+  (select count(*)::int from attachments at join sel s on s.id = at.content_id where at.sha256 is not null),
+  exists (select 1 from vips where address = %[1]s)`, a), c.args...).
+		Scan(&card.Received, &card.Sent, &card.FirstAt, &card.LastAt, &card.Threads, &names, &monthly, &card.SharedFiles, &card.SharedAttachments, &card.VIP); err != nil {
 		return card, err
 	}
 	if card.Received+card.Sent == 0 && !card.VIP {
 		return card, ErrNoCorrespondent
 	}
-
-	// The names seen with the address: on their own messages, and on the To and Cc lines of yours.
-	rows, err := pool.Query(ctx, base+fmt.Sprintf(`
-select n, count(*)::int from (
-  select s.from_name as n from sel s where s.theirs
-  union all
-  select x->>'name' from sel s cross join lateral jsonb_array_elements(s.to_addrs || s.cc_addrs) x where not s.theirs and lower(x->>'addr') = %s
-) z where coalesce(n, '') <> '' group by n order by 2 desc, 1 limit 10`, a), c.args...)
-	if err != nil {
+	var nameRows []struct {
+		Name  string `json:"name"`
+		Count int    `json:"count"`
+	}
+	if err := json.Unmarshal(names, &nameRows); err != nil {
 		return card, err
 	}
-	card.Names = []NameCount{}
-	for rows.Next() {
-		var n NameCount
-		if err := rows.Scan(&n.Name, &n.Count); err != nil {
-			rows.Close()
-			return card, err
-		}
-		card.Names = append(card.Names, n)
+	card.Names = make([]NameCount, 0, len(nameRows))
+	for _, n := range nameRows {
+		card.Names = append(card.Names, NameCount{Name: n.Name, Count: n.Count})
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	var monthRows []struct {
+		Month    string `json:"month"`
+		Received int    `json:"received"`
+		Sent     int    `json:"sent"`
+	}
+	if err := json.Unmarshal(monthly, &monthRows); err != nil {
 		return card, err
 	}
-
-	// Monthly volume, both ways.
-	rows, err = pool.Query(ctx, base+`
-select month, received, sent from (
-  select to_char(date_trunc('month', received_at at time zone 'UTC'), 'YYYY-MM') as month, count(*) filter (where theirs)::int as received,
-    count(*) filter (where not theirs)::int as sent from sel group by 1 order by 1 desc limit 60
-) z order by 1`, c.args...)
-	if err != nil {
-		return card, err
-	}
-	card.Monthly = []MonthVolume{}
-	for rows.Next() {
-		var m MonthVolume
-		if err := rows.Scan(&m.Month, &m.Received, &m.Sent); err != nil {
-			rows.Close()
-			return card, err
-		}
-		card.Monthly = append(card.Monthly, m)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return card, err
-	}
-
-	// Files that travelled between the two of you.
-	if err := pool.QueryRow(ctx, base+`
-select count(distinct at.sha256)::int, count(*)::int from attachments at join sel s on s.id = at.content_id where at.sha256 is not null`, c.args...).
-		Scan(&card.SharedFiles, &card.SharedAttachments); err != nil {
-		return card, err
+	card.Monthly = make([]MonthVolume, 0, len(monthRows))
+	for _, m := range monthRows {
+		card.Monthly = append(card.Monthly, MonthVolume{Month: m.Month, Received: m.Received, Sent: m.Sent})
 	}
 
 	// Aliases: other addresses that wrote under one of the names this address uses.

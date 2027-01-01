@@ -72,6 +72,11 @@ where (m.special_use = 'sent' or lower(m.name) = any($1::text[])) and not m.excl
 	return out, nil
 }
 
+// SelfAddresses is selfAddresses for callers outside the package (the person card's header says whose mail this is).
+func (s *Service) SelfAddresses(ctx context.Context, userID int64) ([]string, error) {
+	return s.selfAddresses(ctx, userID)
+}
+
 // selfOf makes the lazy reader of the person's addresses that a scope carries: the addresses are looked up the first time a
 // query needs them, and once for all the terms of that query.
 func (s *Service) selfOf(ctx context.Context, userID int64) func() ([]string, error) {
@@ -99,20 +104,19 @@ func (c *compiler) selfArg(n *query.Field) (string, error) {
 	return c.arg(addrs) + "::text[]", nil
 }
 
-// question is the condition that a message asks something: a ? that ends a sentence (not one in a web address), on a line that is
-// not quoted from an earlier message. The text of the message is used, else its snippet.
-const question = `coalesce(c.body_text, c.snippet, '') ~ '(^|\n)[^>\n][^\n]*\?(\s|$)'`
-
 // notAutomated leaves out the mail that nobody wrote to you personally: lists, and the senders that say they do not read replies.
-const notAutomated = `(c.list_id is null and coalesce(c.from_addr, '') !~* '(^|[^a-z])(no-?reply|do-?not-?reply|mailer-daemon|notifications?|bounce)')`
+// (w is the message.)
+const notAutomated = `(w.list_id is null and coalesce(w.from_addr, '') !~* '(^|[^a-z])(no-?reply|do-?not-?reply|mailer-daemon|notifications?|bounce)')`
 
-// notDraft is the condition that a message lives somewhere real: in a folder that is not drafts, trash or junk, and is not itself a draft.
-const notDraft = `exists (select 1 from message_locations ls join mailboxes ms on ms.id = ls.mailbox_id ` +
-	`where ls.content_id = c.id and ls.expunged_at is null and not ms.excluded and coalesce(ms.special_use, '') not in ('drafts', 'trash', 'junk') ` +
-	`and not (E'\\Draft' = any(ls.flags)))`
+// notDraft is the condition that a message (aliased by id) is not in a folder of drafts, trash or junk. Those folders are found by their
+// kind, and by their usual names on a server that does not say.
+func notDraft(id string) string {
+	return `not exists (select 1 from message_locations ls join mailboxes ms on ms.id = ls.mailbox_id where ls.content_id = ` + id +
+		` and ls.expunged_at is null and (ms.special_use in ('drafts', 'trash', 'junk') or lower(ms.name) in ('drafts', 'trash', 'junk', 'spam')))`
+}
 
-// laterInThread is the condition that a message of the conversation came after c (the same order the reader uses).
-const laterInThread = `c2.thread_id = c.thread_id and c2.state <> 'removed' and (c2.received_at, c2.id) > (c.received_at, c.id)`
+// laterInThread is the condition that a message of the conversation came after w (the same order the reader uses).
+const laterInThread = `c2.thread_id = w.thread_id and c2.state <> 'removed' and (c2.received_at, c2.id) > (w.received_at, w.id)`
 
 // cutoff turns an age into the moment before which a message has to be, or says what is wrong with it.
 func (c *compiler) cutoff(n *query.Field, v string) (time.Time, error) {
@@ -148,31 +152,34 @@ func atoiPositive(s string) (int, error) {
 	return n, nil
 }
 
-// awaiting is the condition of is:awaiting-reply for messages at least as old as the cutoff.
+// awaiting is the condition of is:awaiting-reply for messages at least as old as the cutoff. It is a subquery that names the messages (w)
+// on its own, so that the database finds them once, from the index of messages that ask something, instead of testing every row of the
+// query it is part of.
 func (c *compiler) awaiting(n *query.Field, at time.Time) (string, error) {
 	self, err := c.selfArg(n)
 	if err != nil {
 		return "", err
 	}
-	// The cheap tests come first and the text test last: it reads the body.
-	return fmt.Sprintf(`(lower(c.from_addr) = any(%[1]s) and c.received_at < %[2]s and c.state <> 'removed' `+
-		`and (c.thread_id is null or not exists (select 1 from contents c2 where %[3]s)) `+
-		`and exists (select 1 from jsonb_array_elements(c.to_addrs || c.cc_addrs) ra where lower(ra->>'addr') <> all(%[1]s)) `+
-		`and %[4]s and %[5]s)`,
-		self, c.arg(at), laterInThread, notDraft, question), nil
+	return fmt.Sprintf(`c.id in (select w.id from contents w where w.has_question and lower(w.from_addr) = any(%[1]s) and w.received_at < %[2]s `+
+		`and w.state <> 'removed' `+
+		`and (w.thread_id is null or not exists (select 1 from contents c2 where %[3]s)) `+
+		`and exists (select 1 from jsonb_array_elements(w.to_addrs || w.cc_addrs) ra where lower(ra->>'addr') <> all(%[1]s)) and %[4]s)`,
+		self, c.arg(at), laterInThread, notDraft("w.id")), nil
 }
 
-// unanswered is the condition of is:unanswered-by-me for messages at least as old as the cutoff.
+// unanswered is the condition of is:unanswered-by-me for messages at least as old as the cutoff. The last message of yours in each
+// conversation is found once for all of them (a join), which costs less than asking it of every message that asks something.
 func (c *compiler) unanswered(n *query.Field, at time.Time) (string, error) {
 	self, err := c.selfArg(n)
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf(`(coalesce(lower(c.from_addr), '') <> all(%[1]s) and c.received_at < %[2]s and c.state <> 'removed' `+
-		`and exists (select 1 from jsonb_array_elements(c.to_addrs) ra where lower(ra->>'addr') = any(%[1]s)) `+
-		`and (c.thread_id is null or not exists (select 1 from contents c2 where %[3]s and lower(c2.from_addr) = any(%[1]s))) `+
-		`and %[4]s and case when %[5]s then %[6]s else false end)`,
-		self, c.arg(at), laterInThread, notDraft, notAutomated, question), nil
+	return fmt.Sprintf(`c.id in (select w.id from contents w `+
+		`left join (select c2.thread_id, max(c2.received_at) as t from contents c2 where lower(c2.from_addr) = any(%[1]s) and c2.state <> 'removed' and c2.thread_id is not null group by c2.thread_id) m on m.thread_id = w.thread_id `+
+		`where w.has_question and w.received_at < %[2]s and w.state <> 'removed' and coalesce(lower(w.from_addr), '') <> all(%[1]s) and %[3]s `+
+		`and (m.t is null or m.t <= w.received_at) `+
+		`and exists (select 1 from jsonb_array_elements(w.to_addrs) ra where lower(ra->>'addr') = any(%[1]s)) and %[4]s)`,
+		self, c.arg(at), notAutomated, notDraft("w.id")), nil
 }
 
 // radar compiles the radar's terms: is:awaiting-reply, is:unanswered-by-me, awaiting:<age> and unanswered:<age>. ok is false for

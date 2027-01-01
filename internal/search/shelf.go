@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -183,7 +184,7 @@ func (s *Service) rowsCTE(ctx context.Context, userID int64, root query.Node, f 
 	}
 	cte := fmt.Sprintf(`sel as (
   select c.id, coalesce(c.thread_id, -c.id) as tk, c.received_at, c.subject, c.from_name, c.from_addr
-  from contents c where %s and %s
+  from contents c where c.has_attachments and %s and %s
 ),
 r as (
   select at.sha256, at.content_id, at.idx, at.filename, at.mime, at.size_bytes, s.tk, s.received_at, s.subject, s.from_name, s.from_addr,
@@ -343,15 +344,25 @@ order by g.sortval desc, g.sha256 desc`, cte, sortVal, having, sortVal, c.arg(in
 		out.Next = cursorOf(p.Sort, sortVals[p.Limit-1], out.Items[p.Limit-1].SHA256)
 	}
 
-	// The totals and the facets.
-	if out.Total, err = s.shelfCount(ctx, userID, pool, root, p.Filter); err != nil {
-		return out, err
+	// The totals and the facets are separate statements over the same rows. They run side by side: each one is short, and together they
+	// would be a long wait.
+	var wg sync.WaitGroup
+	errs := make([]error, 7)
+	run := func(i int, fn func() error) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i] = fn()
+		}()
 	}
-	if out.Pending, err = s.shelfPending(ctx, userID, pool, root); err != nil {
-		return out, err
-	}
-	if out.Facets, err = s.shelfFacets(ctx, userID, pool, root, p.Filter); err != nil {
-		return out, err
+	run(0, func() (err error) { out.Total, err = s.shelfCount(ctx, userID, pool, root, p.Filter); return })
+	run(1, func() (err error) { out.Pending, err = s.shelfPending(ctx, userID, pool, root); return })
+	s.shelfFacets(ctx, userID, pool, root, p.Filter, &out.Facets, run, 2)
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return ShelfPage{}, err
+		}
 	}
 	return out, nil
 }
@@ -382,9 +393,9 @@ func (s *Service) shelfPending(ctx context.Context, userID int64, pool pooler, r
 	return n, err
 }
 
-// shelfFacets counts the files of the shelf by kind, extension, size, sender and year.
-func (s *Service) shelfFacets(ctx context.Context, userID int64, pool pooler, root query.Node, f ShelfFilter) (ShelfFacets, error) {
-	var out ShelfFacets
+// shelfFacets counts the files of the shelf by kind, extension, size, sender and year. Each count is started with run, in slots first
+// to first+4 of the caller's list of errors.
+func (s *Service) shelfFacets(ctx context.Context, userID int64, pool pooler, root query.Node, f ShelfFilter, out *ShelfFacets, run func(int, func() error), first int) {
 	each := []struct {
 		name  string
 		key   string
@@ -398,32 +409,30 @@ func (s *Service) shelfFacets(ctx context.Context, userID int64, pool pooler, ro
 		{"sender", "lower(r.from_addr)", "2 desc, 1", 10, &out.Senders},
 		{"year", "extract(year from r.received_at at time zone 'UTC')::int::text", "1 desc", 30, &out.Years},
 	}
-	for _, e := range each {
-		cte, c, err := s.rowsCTE(ctx, userID, root, f, e.name)
-		if err != nil {
-			return out, err
-		}
-		rows, err := pool.Query(ctx, fmt.Sprintf("with %s select %s as k, count(distinct r.sha256) from r where %s is not null group by 1 order by %s limit %d",
-			cte, e.key, e.key, e.order, e.limit), c.args...)
-		if err != nil {
-			return out, err
-		}
-		vals := []FacetValue{}
-		for rows.Next() {
-			var v FacetValue
-			if err := rows.Scan(&v.Key, &v.Count); err != nil {
-				rows.Close()
-				return out, err
+	for i, e := range each {
+		run(first+i, func() error {
+			cte, c, err := s.rowsCTE(ctx, userID, root, f, e.name)
+			if err != nil {
+				return err
 			}
-			vals = append(vals, v)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return out, err
-		}
-		*e.into = vals
+			rows, err := pool.Query(ctx, fmt.Sprintf("with %s select %s as k, count(distinct r.sha256) from r where %s is not null group by 1 order by %s limit %d",
+				cte, e.key, e.key, e.order, e.limit), c.args...)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			vals := []FacetValue{}
+			for rows.Next() {
+				var v FacetValue
+				if err := rows.Scan(&v.Key, &v.Count); err != nil {
+					return err
+				}
+				vals = append(vals, v)
+			}
+			*e.into = vals
+			return rows.Err()
+		})
 	}
-	return out, nil
 }
 
 // CleanSHA checks the name of a file and returns it as bytes.

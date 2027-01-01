@@ -44,7 +44,7 @@ type CorrespondentParams struct {
 // Correspondent is a person in the list.
 type Correspondent struct {
 	Address  string
-	Name     string // the name used most often with the address
+	Name     string // a name used with the address (the person card lists them all, most used first)
 	Domain   string
 	Received int // messages from them
 	Sent     int // messages from you to them
@@ -101,11 +101,11 @@ func (s *Service) edgesCTE(ctx context.Context, userID int64, root query.Node, o
 	fromFilter, toFilter := "", ""
 	if org != "" {
 		o := c.arg(strings.ToLower(strings.TrimPrefix(org, "@")))
-		fromFilter += " and split_part(lower(s.from_addr), '@', 2) = " + o
+		fromFilter += " and split_part(lower(c.from_addr), '@', 2) = " + o
 		toFilter += " and split_part(lower(a->>'addr'), '@', 2) = " + o
 	}
 	if vipOnly {
-		fromFilter += " and lower(s.from_addr) in (select address from vips)"
+		fromFilter += " and lower(c.from_addr) in (select address from vips)"
 		toFilter += " and lower(a->>'addr') in (select address from vips)"
 	}
 	named, match := "false", ""
@@ -114,21 +114,19 @@ func (s *Service) edgesCTE(ctx context.Context, userID int64, root query.Node, o
 		named = "bool_or(coalesce(e.name, '') ilike " + p + ")"
 		match = "where a.named or a.addr ilike " + p
 	}
-	cte := fmt.Sprintf(`sel as (
-  select c.id, c.received_at, c.from_addr, c.from_name, c.to_addrs, c.cc_addrs
-  from contents c where %[1]s and %[2]s
-),
-edges as (
-  select lower(s.from_addr) as addr, s.from_name as name, s.received_at, 1 as recv, 0 as sent
-  from sel s where coalesce(s.from_addr, '') <> '' and lower(s.from_addr) <> all(%[3]s)%[4]s
+	// One scan for the mail that others wrote and one for the mail that you wrote, each with its own visibility test: the messages are
+	// not collected in between, which is what made the list cost twice as much.
+	cte := fmt.Sprintf(`edges as (
+  select lower(c.from_addr) as addr, c.from_name as name, c.received_at, 1 as recv, 0 as sent
+  from contents c where coalesce(c.from_addr, '') <> '' and lower(c.from_addr) <> all(%[3]s)%[4]s and %[1]s and %[2]s
   union all
-  select lower(a->>'addr'), a->>'name', s.received_at, 0, 1
-  from sel s cross join lateral jsonb_array_elements(s.to_addrs || s.cc_addrs) a
-  where lower(s.from_addr) = any(%[3]s) and coalesce(a->>'addr', '') <> '' and lower(a->>'addr') <> all(%[3]s)%[5]s
+  select lower(a->>'addr'), a->>'name', c.received_at, 0, 1
+  from contents c cross join lateral jsonb_array_elements(c.to_addrs || c.cc_addrs) a
+  where lower(c.from_addr) = any(%[3]s) and coalesce(a->>'addr', '') <> '' and lower(a->>'addr') <> all(%[3]s)%[5]s and %[1]s and %[2]s
 ),
 agg as (
   select a.* from (
-    select e.addr, mode() within group (order by e.name) filter (where coalesce(e.name, '') <> '') as name,
+    select e.addr, max(e.name) filter (where coalesce(e.name, '') <> '') as name,
       sum(e.recv)::int as recv, sum(e.sent)::int as sent, min(e.received_at) as first_at, max(e.received_at) as last_at,
       %[6]s as named
     from edges e group by e.addr
