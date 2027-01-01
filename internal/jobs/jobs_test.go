@@ -153,3 +153,51 @@ func TestEveryStartedClientCarriesTheSchedule(t *testing.T) {
 		t.Errorf("an api-only instance starts no client and has no schedule: %d", len(cfg.PeriodicJobs))
 	}
 }
+
+type blockArgs struct{}
+
+func (blockArgs) Kind() string { return "test_block_until_cancelled" }
+
+type blockWorker struct {
+	river.WorkerDefaults[blockArgs]
+	started chan struct{}
+}
+
+func (w *blockWorker) Work(ctx context.Context, _ *river.Job[blockArgs]) error {
+	close(w.started)
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// A job still running when the process stops (a rollout) goes back to the queue, rather than staying "running" and, being unique,
+// blocking the next pass over its folder until River gives it up (13 hours). Stop cancels what is still running after its soft deadline and waits for
+// River to record it; River's own Stop returns at its deadline without waiting, so a process that exits then can leave it running.
+func TestAJobStillRunningAtShutdownIsRunAgain(t *testing.T) {
+	pool := testPool(t)
+	ctx := t.Context()
+	w := &blockWorker{started: make(chan struct{})}
+	c, err := NewClient(pool, Options{Log: quiet, Roles: roles("worker"), Workers: func(ws *river.Workers) { river.AddWorker(ws, w) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	res, err := c.Insert(ctx, blockArgs{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-w.started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the job never started")
+	}
+	Stop(c, quiet, 200*time.Millisecond, 5*time.Second)
+	var state string
+	if err := pool.QueryRow(ctx, "select state from river_job where id = $1", res.Job.ID).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	if state != string(rivertype.JobStateRetryable) && state != string(rivertype.JobStateAvailable) {
+		t.Fatalf("a job cut off at shutdown must be retried, not left %q", state)
+	}
+}

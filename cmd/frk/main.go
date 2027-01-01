@@ -291,11 +291,7 @@ func serve() error {
 		if err := jobClient.Start(ctx); err != nil {
 			return fmt.Errorf("start workers: %w", err)
 		}
-		defer func() {
-			c, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			defer cancel()
-			_ = jobClient.Stop(c)
-		}()
+		defer jobs.Stop(jobClient, log, 15*time.Second, 10*time.Second) // both fit Kubernetes' default 30 s of grace
 		// The watch: new mail in INBOX reaches the index within seconds (04 §3). Workers only: it queues the passes.
 		if cfg.HasRole(config.RoleWorker) && sy != nil && mailSvc != nil {
 			w := &syncer.Watcher{

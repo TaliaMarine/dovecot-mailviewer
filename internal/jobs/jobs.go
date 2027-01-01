@@ -109,3 +109,22 @@ func NewClient(pool *pgxpool.Pool, o Options) (*river.Client[pgx.Tx], error) {
 	}
 	return c, nil
 }
+
+// Stop lets running jobs finish for up to soft, then cancels the rest and waits up to hard for River to record them. A job cut off
+// only by the process ending stays "running" in the database and, being unique, blocks the next pass over its folder until River
+// gives it up (13 hours, RescueStuckJobsAfter). Stop alone returns at its deadline without waiting for that record; after
+// StopAndCancel a job ends as retryable or available, and a folder pass starts again from where it had got to.
+func Stop(c *river.Client[pgx.Tx], log *slog.Logger, soft, hard time.Duration) {
+	ctx, cancel := context.WithTimeout(context.Background(), soft)
+	err := c.Stop(ctx)
+	cancel()
+	if err == nil {
+		return
+	}
+	log.Warn("jobs still running at shutdown: cancelling them so that they are run again", "error", err)
+	ctx, cancel = context.WithTimeout(context.Background(), hard)
+	defer cancel()
+	if err := c.StopAndCancel(ctx); err != nil {
+		log.Warn("jobs did not stop after being cancelled", "error", err)
+	}
+}
