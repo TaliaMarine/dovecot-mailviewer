@@ -44,6 +44,8 @@ func TestTheScorerSortsTypicalMail(t *testing.T) {
 			Attachments: []Attachment{{Name: "Rechnung_88.pdf", Mime: "application/pdf"}}}, Receipts, 0.9, ""},
 		{"an invoice whose only hint is the attachment", Message{FromAddr: "noreply@pay.example", Subject: "Your monthly statement", Signals: sigs(),
 			Attachments: []Attachment{{Name: "Invoice_2026_03.pdf", Mime: "application/pdf"}}}, Receipts, 0, ""},
+		{"a booking confirmation", Message{FromAddr: "confirm@bookingdesk.example", FromName: "Booking Desk", Subject: "Your tickets for Amsterdam → Lisbon on 28 April", Signals: sigs(), ToCount: 1},
+			Receipts, 0, ""},
 		{"a GitHub notification, which carries list headers", Message{FromAddr: "notifications@github.com", FromName: "Some User", Subject: "Re: [org/repo] Fix the build (PR #12)",
 			ListID: "repo.org.github.com", Signals: sigs(SigUnsub), Threaded: true}, Notifications, 0.8, ""},
 		{"a system mail from no-reply", Message{FromAddr: "no-reply@service.example", Subject: "Your export is ready", Signals: sigs(SigAuto)},

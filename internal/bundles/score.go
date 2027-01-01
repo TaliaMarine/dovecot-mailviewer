@@ -515,7 +515,7 @@ var (
 	receiptWords = []string{"invoice", "receipt", "factuur", "facturen", "facture", "rechnung", "quittung", "reçu", "kassabon", "betaalbewijs", "creditnota",
 		"credit note", "order confirmation", "orderbevestiging", "bestelbevestiging", "bevestiging van uw bestelling", "bevestiging van je bestelling",
 		"confirmation de commande", "bestellbestätigung", "your order", "uw bestelling", "je bestelling", "votre commande", "payment received",
-		"payment confirmation", "betaling ontvangen", "betalingsbevestiging", "paiement reçu", "zahlungsbestätigung", "your payment", "subscription renewal"}
+		"payment confirmation", "booking confirmation", "your booking", "your tickets", "reservering", "réservation", "buchungsbestätigung", "betaling ontvangen", "betalingsbevestiging", "paiement reçu", "zahlungsbestätigung", "your payment", "subscription renewal"}
 	attachmentReceiptWords = []string{"invoice", "factuur", "facture", "rechnung", "receipt", "quittung", "reçu", "bon de commande", "credit note", "creditnota", "avoir"}
 	securityWords          = []string{"verification code", "security code", "verify your", "one-time", "one time code", "one-time code", "password reset", "reset your password",
 		"reset password", "forgot your password", "new sign-in", "new login", "sign-in attempt", "sign in attempt", "login alert", "login attempt",
