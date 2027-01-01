@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.2](https://github.com/TaliaMarine/dovecot-mailviewer/compare/v1.1.1...v1.1.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **userdb:** a migration is not cut off by the deadline of whoever asked first ([1393980](https://github.com/TaliaMarine/dovecot-mailviewer/commit/13939808c17027a7b0c9055f3321143246db5471))
+
 ## [1.1.1](https://github.com/TaliaMarine/dovecot-mailviewer/compare/v1.1.0...v1.1.1) (2027-01-01)
 
 
