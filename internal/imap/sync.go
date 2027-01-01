@@ -11,6 +11,8 @@ import (
 
 	goimap "github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
+
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/bundles"
 )
 
 // The operations the sync engine needs (04 §3). All of them read: EXAMINE, SEARCH, and FETCH with BODY.PEEK.
@@ -56,10 +58,13 @@ type Meta struct {
 	References     []string
 	ListID         string
 	HasAttachments bool
+	// HdrSignals are the header facts the bundle scorer uses (package bundles). Always set by Meta: empty when the headers said
+	// nothing. A Meta made by hand may leave it nil, which the index reads as "not read yet".
+	HdrSignals []string
 }
 
 // metaHeaders are the header fields fetched next to the envelope.
-var metaHeaders = []string{"References", "List-Id", "Message-Id", "In-Reply-To"}
+var metaHeaders = append([]string{"References", "List-Id", "Message-Id", "In-Reply-To"}, bundles.HeaderFields...)
 
 // Meta fetches the index data for the given UIDs of the open mailbox. A message expunged since the UIDs were
 // listed is simply missing from the answer.
@@ -83,27 +88,72 @@ func (s *Session) Meta(ctx context.Context, uids []uint32) ([]Meta, error) {
 	}
 	out := make([]Meta, 0, len(bufs))
 	for _, b := range bufs {
-		m := Meta{UID: uint32(b.UID), Arrived: b.InternalDate, Size: b.RFC822Size, ModSeq: b.ModSeq}
-		for _, f := range b.Flags {
-			m.Flags = append(m.Flags, string(f))
-		}
-		if e := b.Envelope; e != nil {
-			m.Subject, m.Date = e.Subject, e.Date
-			m.From, m.To, m.Cc, m.ReplyTo = addrs(e.From), addrs(e.To), addrs(e.Cc), addrs(e.ReplyTo)
-			m.MessageID = trimAngle(e.MessageID)
-			for _, r := range e.InReplyTo {
-				if r = trimAngle(r); r != "" {
-					m.InReplyTo = append(m.InReplyTo, r)
-				}
+		out = append(out, buildMeta(b, section))
+	}
+	return out, nil
+}
+
+// buildMeta turns one fetched message into its Meta.
+func buildMeta(b *imapclient.FetchMessageBuffer, section *goimap.FetchItemBodySection) Meta {
+	m := Meta{UID: uint32(b.UID), Arrived: b.InternalDate, Size: b.RFC822Size, ModSeq: b.ModSeq, HdrSignals: []string{}}
+	for _, f := range b.Flags {
+		m.Flags = append(m.Flags, string(f))
+	}
+	if e := b.Envelope; e != nil {
+		m.Subject, m.Date = e.Subject, e.Date
+		m.From, m.To, m.Cc, m.ReplyTo = addrs(e.From), addrs(e.To), addrs(e.Cc), addrs(e.ReplyTo)
+		m.MessageID = trimAngle(e.MessageID)
+		for _, r := range e.InReplyTo {
+			if r = trimAngle(r); r != "" {
+				m.InReplyTo = append(m.InReplyTo, r)
 			}
 		}
-		if b.BodyStructure != nil {
-			m.HasAttachments = hasAttachment(b.BodyStructure)
-		}
-		if raw := b.FindBodySection(section); raw != nil {
-			applyHeader(&m, raw)
-		}
-		out = append(out, m)
+	}
+	calendar := false
+	if b.BodyStructure != nil {
+		m.HasAttachments = hasAttachment(b.BodyStructure)
+		calendar = hasCalendar(b.BodyStructure)
+	}
+	if raw := b.FindBodySection(section); raw != nil {
+		applyHeader(&m, raw)
+	}
+	if calendar {
+		m.HdrSignals = append(m.HdrSignals, bundles.SigCalendar)
+		slices.Sort(m.HdrSignals)
+	}
+	return m
+}
+
+// SignalSet is the header signals of one message.
+type SignalSet struct {
+	UID     uint32
+	Signals []string
+}
+
+// Signals fetches only what the bundle scorer needs of the given UIDs of the open mailbox: the sender, the structure of the
+// message and a handful of header fields. It is the cheap way to give mail that was indexed before signals existed its
+// signals: no body is read. A message expunged since the UIDs were listed is missing from the answer.
+func (s *Session) Signals(ctx context.Context, uids []uint32) ([]SignalSet, error) {
+	if len(uids) == 0 {
+		return nil, nil
+	}
+	section := &goimap.FetchItemBodySection{Specifier: goimap.PartSpecifierHeader, HeaderFields: metaHeaders, Peek: true}
+	var bufs []*imapclient.FetchMessageBuffer
+	err := s.run(ctx, func() error {
+		var err error
+		bufs, err = s.c.Fetch(uidSet(uids), &goimap.FetchOptions{
+			UID: true, Envelope: true, BodyStructure: &goimap.FetchItemBodyStructure{},
+			BodySection: []*goimap.FetchItemBodySection{section},
+		}).Collect()
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SignalSet, 0, len(bufs))
+	for _, b := range bufs {
+		m := buildMeta(b, section)
+		out = append(out, SignalSet{UID: m.UID, Signals: m.HdrSignals})
 	}
 	return out, nil
 }
@@ -121,6 +171,11 @@ func applyHeader(m *Meta, raw []byte) {
 	if m.MessageID == "" {
 		m.MessageID = trimAngle(strings.TrimSpace(h.Get("Message-Id")))
 	}
+	var fromDomain string
+	if len(m.From) > 0 {
+		_, fromDomain, _ = strings.Cut(strings.ToLower(m.From[0].Addr), "@")
+	}
+	m.HdrSignals = bundles.Signals(h, fromDomain)
 	if len(m.InReplyTo) == 0 {
 		m.InReplyTo = splitIDs(h.Get("In-Reply-To"))
 	}

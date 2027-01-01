@@ -359,6 +359,18 @@ func hasAttachment(bs goimap.BodyStructure) bool {
 	return found
 }
 
+// hasCalendar reports whether a message has a text/calendar part: an invitation, or a reply to one.
+func hasCalendar(bs goimap.BodyStructure) bool {
+	found := false
+	bs.Walk(func(_ []int, part goimap.BodyStructure) bool {
+		if sp, ok := part.(*goimap.BodyStructureSinglePart); ok && strings.EqualFold(sp.Type, "text") && strings.EqualFold(sp.Subtype, "calendar") {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
 // MaxMessageBytes bounds what is fetched into memory for reading, downloading or exporting one message.
 const MaxMessageBytes = 64 << 20
 

@@ -52,6 +52,12 @@ type BulkChange struct {
 	PrevAddedAt   *time.Time
 }
 
+type BundleOverride struct {
+	SenderAddress string
+	Bundle        string
+	CreatedAt     time.Time
+}
+
 type Case struct {
 	ID          int64
 	Name        string
@@ -102,6 +108,18 @@ type Content struct {
 	AttachmentsRead bool
 	TsvNl           interface{}
 	TsvFr           interface{}
+	HdrSignals      []string
+}
+
+type ContentBundle struct {
+	ContentID     int64
+	Bundle        string
+	Confidence    float32
+	Why           []string
+	Source        string
+	ScorerVersion int16
+	Replies       int32
+	ScoredAt      time.Time
 }
 
 type ContentTag struct {
