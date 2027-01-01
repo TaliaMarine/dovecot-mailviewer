@@ -84,6 +84,7 @@ type Exports struct {
 	Dir     string
 	TTL     time.Duration // how long an export is kept. Default 72 hours.
 	Max     int           // the most messages one export may hold. Default 50,000.
+	PDFMax  int           // the most messages one PDF may hold. Default ExportPDFMax.
 	Enqueue ExportEnqueuer
 	Log     *slog.Logger
 
@@ -100,6 +101,9 @@ func (e *Exports) Open() error {
 	}
 	if e.Max <= 0 {
 		e.Max = DefaultExportMax
+	}
+	if e.PDFMax <= 0 {
+		e.PDFMax = ExportPDFMax
 	}
 	if e.Log == nil {
 		e.Log = slog.Default()
@@ -148,6 +152,8 @@ func (e *Exports) CreateWith(ctx context.Context, userID int64, sel search.Selec
 		return ExportInfo{}, err
 	case len(ids) == 0:
 		return ExportInfo{}, ErrExportEmpty
+	case format == "pdf" && len(ids) > e.PDFMax:
+		return ExportInfo{}, ErrExportFormatLimit
 	}
 	pool, err := e.Sy.users.For(ctx, userID)
 	if err != nil {
@@ -344,6 +350,8 @@ func (e *Exports) fail(ctx context.Context, pool *pgxpool.Pool, userID, id int64
 	msg := "the export could not be written"
 	if errors.Is(cause, ErrExportTooLarge) {
 		msg = fmt.Sprintf("the selection holds more than %d messages", e.Max)
+	} else if errors.Is(cause, ErrExportFormatLimit) {
+		msg = fmt.Sprintf("a PDF holds at most %d messages", ExportPDFMax)
 	} else if errors.Is(cause, context.DeadlineExceeded) || errors.Is(cause, context.Canceled) {
 		msg = "the export was interrupted"
 	}
@@ -392,6 +400,11 @@ func (e *Exports) Run(ctx context.Context, userID, id int64) error {
 	file, err := e.root.OpenFile(rel, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		e.fail(ctx, pool, userID, id, "", err)
+		return nil
+	}
+	if x.Format == "pdf" && len(ids) > e.PDFMax {
+		_ = file.Close()
+		e.fail(ctx, pool, userID, id, rel, ErrExportFormatLimit)
 		return nil
 	}
 	w, err := newExportWriter(x.Format, file, writerEnv{Opts: x.Options, Sel: x.Selection, Now: time.Now(), Spool: e.spool(userID)})

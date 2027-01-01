@@ -19,6 +19,7 @@ export const EXPORT_FORMATS: { id: ExportFormat; label: string; hint: string }[]
   { id: 'xlsx', label: 'XLSX (an Excel workbook)', hint: 'The same columns as the CSV, in a workbook for Excel, LibreOffice or Numbers. No message text.' },
   { id: 'maildir-zip', label: 'Maildir folders in a ZIP', hint: 'Your folders, each message byte for byte with its flags in the file name (read, flagged, replied). For importing into a mail server or program that reads Maildir.' },
   { id: 'attachments-zip', label: 'Attachments in a ZIP', hint: 'Every attachment, each distinct file once, and an _index.csv that says which messages carried it. Files over 20 MB are left out and listed.' },
+  { id: 'pdf', label: 'PDF (the text, with contents)', hint: 'The messages as text, with a cover page, a table of contents, bookmarks and page numbers. It is not a picture of the original: images and layout are left out. Up to 500 messages.' },
 ]
 
 /** The layouts of the attachments zip, as the dialog describes them. */

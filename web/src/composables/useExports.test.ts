@@ -47,7 +47,7 @@ describe('exports', () => {
   })
 
   it('offers every format the server writes, and the layouts of the attachments zip', () => {
-    expect(EXPORT_FORMATS.map((f) => f.id)).toEqual(['eml-zip', 'mbox', 'csv', 'json', 'xlsx', 'maildir-zip', 'attachments-zip'])
+    expect(EXPORT_FORMATS.map((f) => f.id)).toEqual(['eml-zip', 'mbox', 'csv', 'json', 'xlsx', 'maildir-zip', 'attachments-zip', 'pdf'])
     expect(ATTACHMENT_LAYOUTS.map((l) => l.id)).toEqual(['flat', 'by-message'])
     expect(EXPORT_FORMATS.every((f) => f.label && f.hint)).toBe(true)
   })

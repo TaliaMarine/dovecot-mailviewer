@@ -117,7 +117,7 @@ func TestADownloadIsAnAttachmentThatIsNeverSniffed(t *testing.T) {
 func TestWhatCanGoWrongWithAnExportSaysSo(t *testing.T) {
 	for err, want := range map[error]int{
 		syncer.ErrExportEmpty: 400, syncer.ErrExportTooLarge: 413, syncer.ErrExportNotFound: 404, syncer.ErrExportNotReady: 409, syncer.ErrExportExpired: 410,
-		search.ErrSelection: 400, syncer.ErrExportFormat: 400, syncer.ErrExportOptions: 400,
+		search.ErrSelection: 400, syncer.ErrExportFormat: 400, syncer.ErrExportOptions: 400, syncer.ErrExportFormatLimit: 413,
 	} {
 		if w := exportServe(t, &fakeExports{err: err}, true, "GET", "/exports/3", ""); w.Code != want {
 			t.Errorf("%v: %d, want %d", err, w.Code, want)
@@ -126,7 +126,7 @@ func TestWhatCanGoWrongWithAnExportSaysSo(t *testing.T) {
 }
 
 func TestTheNewFormatsAndTheirOptionsAreAccepted(t *testing.T) {
-	for _, format := range []string{"xlsx", "maildir-zip", "attachments-zip"} {
+	for _, format := range []string{"xlsx", "maildir-zip", "attachments-zip", "pdf"} {
 		f := &fakeExports{}
 		w := exportServe(t, f, true, "POST", "/exports", `{"selection":{"query":"a"},"format":"`+format+`"}`)
 		if w.Code != 202 || f.format != format {

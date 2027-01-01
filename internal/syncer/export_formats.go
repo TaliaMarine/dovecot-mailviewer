@@ -46,13 +46,14 @@ var ExportFormats = map[string]struct{ Ext, Type string }{
 	"xlsx":            {".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},
 	"maildir-zip":     {".zip", "application/zip"},
 	"attachments-zip": {".zip", "application/zip"},
+	"pdf":             {".pdf", "application/pdf"},
 }
 
 // needsRaw says whether a format carries the messages themselves, or something read from them, so that they have to be
 // fetched from the mail server.
 func needsRaw(format string) bool {
 	switch format {
-	case "eml-zip", "mbox", "maildir-zip", "attachments-zip":
+	case "eml-zip", "mbox", "maildir-zip", "attachments-zip", "pdf":
 		return true
 	}
 	return false
@@ -123,6 +124,8 @@ func newExportWriter(format string, w io.Writer, env writerEnv) (exportWriter, e
 		return newMaildir(w), nil
 	case "attachments-zip":
 		return newAttachmentsZip(w, env)
+	case "pdf":
+		return newPDF(w, env)
 	}
 	return nil, ErrExportFormat
 }

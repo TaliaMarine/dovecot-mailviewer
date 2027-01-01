@@ -8,9 +8,11 @@ import (
 	"encoding/csv"
 	"encoding/hex"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -444,6 +446,171 @@ func TestAnAttachmentsZipIsStreamed(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(filepath.Join(dir, "u1")); len(entries) != 0 {
 		t.Fatalf("the scratch file is removed: %v", entries)
+	}
+}
+
+// ---- PDF -----------------------------------------------------------------------------------------------------------------
+
+func pdfText(t *testing.T, data []byte, args ...string) string {
+	t.Helper()
+	path, err := exec.LookPath("pdftotext")
+	if err != nil {
+		t.Skip("pdftotext is not installed")
+	}
+	f := filepath.Join(t.TempDir(), "out.pdf")
+	if err := os.WriteFile(f, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(path, append(args, f, "-")...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("pdftotext: %v\n%s", err, out)
+	}
+	return string(out)
+}
+
+func bundleRows(n int) ([]exportRow, [][]byte) {
+	var rows []exportRow
+	var raws [][]byte
+	for i := 0; i < n; i++ {
+		subject := fmt.Sprintf("Subject %03d: café déjà vu", i)
+		body := fmt.Sprintf("Bonjour,\r\nthis is message %03d. Some accents: é è ê ç ñ ü ł č, and a long line %s\r\n", i, strings.Repeat("word ", 40))
+		rows = append(rows, exportRow{ID: int64(i + 1), ReceivedAt: time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC).Add(time.Duration(i) * time.Hour), Subject: subject, FromName: "Zoë Müller", FromAddr: "zoe@example.test",
+			To: []string{"alice@example.test"}, Mailbox: "INBOX", MessageID: fmt.Sprintf("p%d@example.test", i)})
+		if i%10 == 0 {
+			raws = append(raws, []byte(rawWith(fmt.Sprintf("p%d@example.test", i), subject, body, testAtt{name: "invoice.pdf", ctype: "application/pdf", data: []byte(fmt.Sprintf("invoice %d", i))})))
+		} else {
+			raws = append(raws, []byte(rawFor(fmt.Sprintf("p%d@example.test", i), subject, body)))
+		}
+	}
+	return rows, raws
+}
+
+func TestAPDFBundleOf200MessagesHasAnOutlineAndContents(t *testing.T) {
+	rows, raws := bundleRows(200)
+	var out bytes.Buffer
+	w, err := newExportWriter("pdf", &out, writerEnv{Sel: search.Selection{Query: "café"}, Now: time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := heapAfterGC()
+	start := time.Now()
+	for i := range rows {
+		if err := w.add(rows[i], raws[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.close(); err != nil {
+		t.Fatal(err)
+	}
+	pdf := out.Bytes()
+	t.Logf("200 messages: %d KB, %s, heap now %+d MB", len(pdf)/1024, time.Since(start).Round(time.Millisecond), (int64(heapAfterGC())-int64(before))>>20)
+
+	if !bytes.HasPrefix(pdf, []byte("%PDF-")) || !bytes.Contains(pdf, []byte("%%EOF")) {
+		t.Fatal("not a PDF")
+	}
+	// The outline: the bookmark of each message.
+	if m := regexp.MustCompile(`/Type /Outlines\s+/Count (\d+)`).FindSubmatch(pdf); m == nil || string(m[1]) != "200" {
+		t.Fatalf("the outline has %q entries, want 200", m)
+	}
+	if n := len(regexp.MustCompile(`/Parent \d+ 0 R\s+(/Prev \d+ 0 R\s+)?(/Next \d+ 0 R\s+)?/Dest \[ \d+ 0 R /XYZ`).FindAll(pdf, -1)); n != 200 {
+		t.Fatalf("%d outline items, want 200", n)
+	}
+	// One link for each line of the contents.
+	links := regexp.MustCompile(`/Subtype /Link[^>]*/Dest \[\d+ 0 R /XYZ`).FindAll(pdf, -1)
+	if len(links) != 200 {
+		t.Fatalf("%d links, want 200", len(links))
+	}
+	if path, err := exec.LookPath("qpdf"); err == nil {
+		f := filepath.Join(t.TempDir(), "b.pdf")
+		_ = os.WriteFile(f, pdf, 0o600)
+		if out, err := exec.Command(path, "--check", f).CombinedOutput(); err != nil {
+			t.Errorf("qpdf --check: %v\n%s", err, out)
+		}
+	}
+
+	// Read it as text (when pdftotext is there): the contents lists every message, with page numbers, and so does the body.
+	text := pdfText(t, pdf)
+	for _, i := range []int{0, 1, 99, 198, 199} {
+		subj := fmt.Sprintf("Subject %03d: café déjà vu", i)
+		if strings.Count(text, subj) < 3 { // in the contents, as a heading and in the running footer of the message
+			if strings.Count(text, subj) < 2 {
+				t.Errorf("%q should be in the contents and as a heading, found %d times", subj, strings.Count(text, subj))
+			}
+		}
+	}
+	if !strings.Contains(text, "Franking export") || !strings.Contains(text, "200 messages") || !strings.Contains(text, "Zoë Müller") {
+		t.Errorf("the cover: %.300s", text)
+	}
+	if !strings.Contains(text, "ł č") || !strings.Contains(text, "é è ê ç ñ ü") {
+		t.Errorf("accents survive")
+	}
+	if !strings.Contains(text, "Contents") || !strings.Contains(text, sha([]byte("invoice 10"))) || !strings.Contains(text, "invoice.pdf") {
+		t.Errorf("the contents and an attachment with its hash")
+	}
+	if !regexp.MustCompile(`Page 1 of \d+`).MatchString(text) {
+		t.Errorf("page numbers with the total")
+	}
+	info := pdfText(t, pdf, "-f", "2", "-l", "2") // the contents page: rows with the page where each message starts
+	if !regexp.MustCompile(`1\.\s+2026-03-01`).MatchString(info) {
+		t.Errorf("the first page of the contents: %.400s", info)
+	}
+}
+
+func TestAPDFOfOneMessageHasNoCoverAndSurvivesOddText(t *testing.T) {
+	raw := rawFor("one@example.test", "Emoji 😀 and 日本語 in the subject", "Text with a tab\there, a control \x01 char, and 😀 日本語 and a_very_long_word_"+strings.Repeat("x", 300)+"\r\n")
+	var out bytes.Buffer
+	w, _ := newExportWriter("pdf", &out, writerEnv{Now: time.Now()})
+	r := exportRow{ID: 1, ReceivedAt: time.Now(), Subject: "Emoji 😀", FromAddr: "a@example.test", Mailbox: "INBOX"}
+	if err := w.add(r, []byte(raw)); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.close(); err != nil {
+		t.Fatal(err)
+	}
+	if m := regexp.MustCompile(`/Type /Outlines\s+/Count (\d+)`).FindSubmatch(out.Bytes()); m == nil || string(m[1]) != "1" {
+		t.Errorf("one bookmark and no contents: %q", m)
+	}
+	text := pdfText(t, out.Bytes())
+	if strings.Contains(text, "Contents") || !strings.Contains(text, "Page 1 of 1") || !strings.Contains(text, "Text with a tab") {
+		t.Errorf("%.300s", text)
+	}
+}
+
+func TestAPDFExportThroughTheJobHasTheMessagesAttachmentsAndALimit(t *testing.T) {
+	f := newFixture(t, 50)
+	for i := 0; i < 5; i++ {
+		id := fmt.Sprintf("j%d@example.test", i)
+		f.srv.add("INBOX", id, fmt.Sprintf("Pdfjob %d", i))
+		f.srv.setBody(id, rawWith(id, fmt.Sprintf("Pdfjob %d", i), fmt.Sprintf("Le texte du message %d, avec des accents : é à ç.", i), testAtt{name: "relevé.pdf", ctype: "application/pdf", data: []byte("data")}))
+	}
+	f.sync("INBOX")
+	e := f.exporter(100)
+	x := f.export(e, search.Selection{Query: "pdfjob"}, "pdf")
+	if x.State != "done" || x.Done != 5 || !strings.HasSuffix(x.Filename, ".pdf") {
+		t.Fatalf("%+v", x)
+	}
+	pdf := f.download(e, x.ID)
+	text := pdfText(t, pdf)
+	for _, want := range []string{"Le texte du message 3, avec des accents : é à ç.", "relevé.pdf", sha([]byte("data")), "Pdfjob 4", `search "pdfjob"`} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in\n%.600s", want, text)
+		}
+	}
+}
+
+func TestAPDFHasALimitOnMessages(t *testing.T) {
+	f := newFixture(t, 10)
+	for i := 0; i < 3; i++ {
+		f.srv.add("INBOX", fmt.Sprintf("pl%d@example.test", i), fmt.Sprintf("Pdflimit %d", i))
+	}
+	f.sync("INBOX")
+	e := f.exporter(100)
+	e.PDFMax = 2
+	if _, err := e.Create(t.Context(), f.uid, search.Selection{Query: "pdflimit"}, "pdf"); !errors.Is(err, ErrExportFormatLimit) {
+		t.Fatalf("%v", err)
+	}
+	if _, err := e.Create(t.Context(), f.uid, search.Selection{Query: "pdflimit"}, "csv"); err != nil {
+		t.Fatalf("the limit is the PDF's only: %v", err)
 	}
 }
 
