@@ -279,7 +279,7 @@ where x.id = any($2::bigint[])`, j, updated); err != nil {
 }
 
 // keepOCR looks, for the messages that are read again, at what OCR already made of their attachments. An attachment that would wait
-// for OCR once more, and that OCR has read before (it has no note, or OCR's own note), keeps that result, and the message keeps the
+// for OCR once more, and that OCR has decided on before (any note but "waiting for OCR"), keeps that result, and the message keeps the
 // text the index holds, which has the OCR text in it. Reading a message again (migrations 00011 and 00017 ask for it) must not send
 // every scan through OCR again: on a real archive that takes hours.
 func keepOCR(ctx context.Context, tx pgx.Tx, rows []textRow) error {
@@ -295,9 +295,10 @@ func keepOCR(ctx context.Context, tx pgx.Tx, rows []textRow) error {
 	if len(ids) == 0 {
 		return nil
 	}
+	// Anything but "waiting for OCR" on an attachment that would wait for OCR now is OCR's decision: its text (no note), "OCR found
+	// no text", "OCR failed", "too small to hold text" (a logo), "took too long", "too large".
 	res, err := tx.Query(ctx, `select a.content_id, a.idx, a.text_note from attachments a join contents c on c.id = a.content_id
-where a.content_id = any($1::bigint[]) and c.state = 'text' and (a.text_note is null or a.text_note = any($2::text[]))`,
-		ids, []string{extract.NoteOCRNothing, extract.NoteOCRFailed})
+where a.content_id = any($1::bigint[]) and c.state = 'text' and a.text_note is distinct from $2`, ids, extract.NoteNeedsOCR)
 	if err != nil {
 		return err
 	}

@@ -296,3 +296,24 @@ func TestReadingAgainKeepsWhatOCRRead(t *testing.T) {
 		t.Fatalf("OCR has nothing to do: %d %v", done, err)
 	}
 }
+
+// A picture OCR set aside as too small (a logo) stays set aside when its message is read again: OCR does not fetch it once more.
+func TestReadingAgainKeepsALogoSetAside(t *testing.T) {
+	f := ocrFixture(t)
+	f.addWithAttachments("k2@example.test", "Newsletter with a logo", "hello", att{"logo.png", "image/png", pictureOf(t, "ACME")})
+	f.sync("INBOX")
+	// As the OCR job records a picture too small to hold text.
+	if _, err := f.pool.Exec(context.Background(), `update attachments set text_note = $1`, extract.NoteTooSmall); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(context.Background(), `update attachments set sha256 = null; update contents set attachments_read = false where has_attachments`); err != nil {
+		t.Fatal(err)
+	}
+	f.sync("INBOX")
+	if n := f.note("logo.png"); n != extract.NoteTooSmall {
+		t.Fatalf("the logo keeps what OCR decided: %q", n)
+	}
+	if n := f.count(`select count(*) from attachments where sha256 is not null`); n != 1 {
+		t.Fatalf("and gets its hash: %d", n)
+	}
+}
