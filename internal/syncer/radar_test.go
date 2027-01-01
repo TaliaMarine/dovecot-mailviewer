@@ -38,18 +38,22 @@ func addrs(list []string) []imap.Address {
 	return out
 }
 
+// put adds a message to the fixture's fake server.
+func (f *fixture) put(m mailSpec) { f.srv.put(m) }
+
 // put adds a message to the fake server with its people, its date and its source.
-func (f *fixture) put(m mailSpec) {
-	f.t.Helper()
+func (s *fakeServer) put(m mailSpec) {
 	if m.folder == "" {
 		m.folder = "INBOX"
 	}
 	if m.at.IsZero() {
 		m.at = time.Date(2025, 3, 1, 9, 0, 0, 0, time.UTC)
 	}
-	f.srv.folder(m.folder) // it exists before its kind is set
-	uid := f.srv.add(m.folder, m.id, m.subject, m.flags...)
-	f.srv.edit(m.folder, uid, func(x *imap.Meta) {
+	s.mu.Lock()
+	s.folder(m.folder) // it exists before its kind is set
+	s.mu.Unlock()
+	uid := s.add(m.folder, m.id, m.subject, m.flags...)
+	s.edit(m.folder, uid, func(x *imap.Meta) {
 		x.From = []imap.Address{addr(m.from)}
 		x.To, x.Cc = addrs(m.to), addrs(m.cc)
 		x.Arrived, x.Date = m.at, m.at
@@ -60,7 +64,7 @@ func (f *fixture) put(m mailSpec) {
 		}
 	})
 	raw := rawWithAttachments(m.id, m.subject, m.body, m.atts...)
-	f.srv.setBody(m.id, strings.Replace(raw, "From: Sender <sender@example.test>", "From: "+m.from, 1))
+	s.setBody(m.id, strings.Replace(raw, "From: Sender <sender@example.test>", "From: "+m.from, 1))
 }
 
 func (f *fixture) syncAll() {
