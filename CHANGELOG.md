@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.3](https://github.com/TaliaMarine/dovecot-mailviewer/compare/v1.1.2...v1.1.3) (2027-01-01)
+
+
+### Bug Fixes
+
+* **jobs:** a job still running at shutdown is cancelled and recorded, not left running ([cc5a5e1](https://github.com/TaliaMarine/dovecot-mailviewer/commit/cc5a5e1a166d28550071cabea18a5fd29dfdc78c))
+* **text:** reading a message again keeps every decision OCR made, logos included ([21a9b25](https://github.com/TaliaMarine/dovecot-mailviewer/commit/21a9b25fa177e91dbcebcd68a4488a06d49f9fa8))
+
 ## [1.1.2](https://github.com/TaliaMarine/dovecot-mailviewer/compare/v1.1.1...v1.1.2) (2027-01-01)
 
 
