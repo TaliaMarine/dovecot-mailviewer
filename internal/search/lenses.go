@@ -52,9 +52,9 @@ type LensTemplate struct {
 	Query string
 }
 
-// Templates are the lenses offered ready-made. The spec's list (05 §6) also has Needs reply, Waiting on others, VIPs,
-// Receipts, Security alerts and Newsletters I never open; those need reply tracking, VIPs and bundles, which do not
-// exist yet, so they are not offered. A test compiles every template here, so none can be offered that does not work.
+// Templates are the lenses offered ready-made. The spec's list (05 §6) also has Receipts, Security alerts and Newsletters I never open;
+// those need bundles, which do not exist yet, so they are not offered. Waiting on others, Needs reply and VIPs come from the follow-up
+// radar and the VIP marks (radar.go). A test compiles every template here, so none can be offered that does not work.
 func Templates() []LensTemplate {
 	return append([]LensTemplate{
 		{Name: "Attachments this month", Query: "has:attachment newer:30d"},
