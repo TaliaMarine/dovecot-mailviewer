@@ -82,10 +82,10 @@ type Manager struct {
 	cfg     Config
 	base    *url.URL
 
-	mu     sync.Mutex
-	pools  map[int64]*pgxpool.Pool
-	locks  map[int64]*sync.Mutex
-	closed bool
+	mu      sync.Mutex
+	pools   map[int64]*pgxpool.Pool
+	flights map[int64]*flight
+	closed  bool
 }
 
 // NewManager creates a Manager. It opens nothing until a user's database is asked for.
@@ -106,7 +106,7 @@ func NewManager(control *pgxpool.Pool, keys *crypto.Keyring, cfg Config) (*Manag
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
 	}
-	return &Manager{control: control, q: db.New(control), keys: keys, cfg: cfg, base: base, pools: map[int64]*pgxpool.Pool{}, locks: map[int64]*sync.Mutex{}}, nil
+	return &Manager{control: control, q: db.New(control), keys: keys, cfg: cfg, base: base, pools: map[int64]*pgxpool.Pool{}, flights: map[int64]*flight{}}, nil
 }
 
 func validPrefix(p string) bool {
@@ -151,34 +151,53 @@ func (m *Manager) For(ctx context.Context, userID int64) (*pgxpool.Pool, error) 
 		m.mu.Unlock()
 		return p, nil
 	}
-	l := m.locks[userID]
-	if l == nil {
-		l = &sync.Mutex{}
-		m.locks[userID] = l
+	f := m.flights[userID]
+	if f == nil {
+		// The first caller starts the provisioning; every caller waits for it, each as long as its own context allows. It runs on a
+		// context of its own: a migration that rewrites a table of a large archive takes longer than a request or a job is given, and
+		// one cut off half way is started again by the next caller and cut off again, for ever (seen with 00019 in production).
+		f = &flight{done: make(chan struct{})}
+		m.flights[userID] = f
+		go m.fly(ctx, userID, f)
 	}
 	m.mu.Unlock()
 
-	l.Lock() // one provisioning per user in this process; the advisory lock does the same between processes
-	defer l.Unlock()
-	m.mu.Lock()
-	if p, ok := m.pools[userID]; ok {
-		m.mu.Unlock()
-		return p, nil
+	select {
+	case <-f.done:
+		return f.pool, f.err
+	case <-ctx.Done():
+		return nil, fmt.Errorf("userdb: the database is still being prepared: %w", ctx.Err())
 	}
-	m.mu.Unlock()
+}
 
+// ProvisionTimeout is how long making and migrating one user's database may take. It is not the caller's deadline (see For).
+const ProvisionTimeout = 2 * time.Hour
+
+// flight is one provisioning of a user's database that callers wait for.
+type flight struct {
+	done chan struct{}
+	pool *pgxpool.Pool
+	err  error
+}
+
+func (m *Manager) fly(parent context.Context, userID int64, f *flight) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), ProvisionTimeout)
+	defer cancel()
 	pool, err := m.provision(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.closed {
+	delete(m.flights, userID)
+	switch {
+	case err != nil:
+		f.err = err
+	case m.closed:
 		pool.Close()
-		return nil, ErrClosed
+		f.err = ErrClosed
+	default:
+		m.pools[userID] = pool
+		f.pool = pool
 	}
-	m.pools[userID] = pool
-	return pool, nil
+	close(f.done)
 }
 
 // Queries is For, with the user's queries around the pool.

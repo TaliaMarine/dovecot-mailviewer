@@ -594,3 +594,28 @@ func TestTheSharedDatabasesCanBeClosedToTheUsersRoles(t *testing.T) {
 		}
 	}
 }
+
+// A caller that gives up does not stop the provisioning: a migration that rewrites a big table must be able to finish although
+// the request or job that asked first has a short deadline. The next caller gets the finished database.
+func TestACallerThatGivesUpDoesNotStopTheMigration(t *testing.T) {
+	f := newFixture(t)
+	m := f.manager()
+	uid := f.user("impatient")
+	short, cancel := context.WithTimeout(context.Background(), time.Millisecond)
+	defer cancel()
+	if _, err := m.For(short, uid); err == nil {
+		t.Log("provisioning finished within a millisecond; the test still checks the next call")
+	}
+	p, err := m.For(context.Background(), uid)
+	if err != nil {
+		t.Fatalf("the provisioning must finish for the next caller: %v", err)
+	}
+	if err := p.Ping(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	want, _ := userdb.SchemaVersion()
+	var got int64
+	if err := p.QueryRow(context.Background(), "select max(version_id) from goose_db_version where is_applied").Scan(&got); err != nil || got != want {
+		t.Fatalf("migrated to %d, want %d (%v)", got, want, err)
+	}
+}
