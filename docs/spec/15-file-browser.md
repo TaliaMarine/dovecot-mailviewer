@@ -1,6 +1,17 @@
 # 15 — File browser: a virtual file system over attachments
 
-> Status: design proposal (2027-01-01). Nothing here is built. Decision ids FB-1 to FB-22 are proposals until they are copied into 31-decisions.md. Where this chapter contradicts an existing decision it says so (section 13).
+> Status: design, four owner answers recorded (2027-01-01). Nothing here is built. Decision ids FB-1 to FB-22 are proposals until they are copied into 31-decisions.md. Where this chapter contradicts an existing decision it says so (section 13).
+
+## Answers of 2027-01-01
+
+The owner answered four questions on this chapter. They override the text below where it differs.
+
+| Question | Answer | What changes below |
+|---|---|---|
+| Slice 1 inside v1, right after P4? | **Yes.** The v1 cut line of G-44 moves to include slice 1. | 20 gets P4b inside v1 (FB-A1). |
+| Agent labels always `proposed`? | **No: applied at once** (G-35 as written). Provenance (who, model, confidence, rationale, batch) is still recorded on every label, and a batch of agent labels is undone as one action. A per-token "propose only" mode stays possible later; it is not built first. | FB-5 and FB-6: `status` defaults to `accepted` for every writer; the `~pending` directory shows only labels that a token or rule created in "propose only" mode, so it is empty at first (FB-A2). |
+| pdf.js in an opaque-origin `allow-scripts` frame? | **Yes.** MAIL-7's test becomes two constants with two invariants, and the CSP and frame headers are narrowed for that one route. | As designed (FB-A3). |
+| Tag names 128 / 40 per segment / depth 6? | **Yes.** TAG-1's 64 characters becomes 128 in total. | As designed (FB-A4). |
 
 ## 1. Goal, non-goals, fit in the phases
 

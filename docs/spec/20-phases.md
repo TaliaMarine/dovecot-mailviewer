@@ -154,9 +154,9 @@ Frontend
 
 ---
 
-## P4b — File browser over attachments (proposal, L; chapter 15)
+## P4b — File browser over attachments (designed, L; chapter 15; slice 1 is in v1)
 
-Designed 2027-01-01, to be built **after P4**, so that an agent can create labels through MCP and the person can review them in the browser. A virtual file system over attachments by label, person, folder and date, with inline preview, built on the shelf's attachment hashes (SHELF-1) and the existing tags as labels. The whole chapter is a proposal until its decisions (FB-1 to FB-22) and open questions are answered; its first slice is proposed inside the v1 cut line. Read [15-file-browser.md](15-file-browser.md).
+Designed 2027-01-01, to be built **after P4**, so that an agent can create labels through MCP and the person can review them in the browser. A virtual file system over attachments by label, person, folder and date, with inline preview, built on the shelf's attachment hashes (SHELF-1) and the existing tags as labels. The whole chapter is a proposal until its decisions (FB-1 to FB-22) and open questions are answered; its first slice is inside the v1 cut line (FB-A1). Read [15-file-browser.md](15-file-browser.md).
 
 ---
 
