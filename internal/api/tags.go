@@ -76,8 +76,9 @@ type BulkSelection struct {
 
 // BulkActionIn is what to do to the selection.
 type BulkActionIn struct {
-	Kind string `json:"kind" enum:"tag.add,tag.remove"`
-	Tag  string `json:"tag" minLength:"1" maxLength:"64" doc:"The name of an existing tag."`
+	Kind string `json:"kind" enum:"tag.add,tag.remove,case.add,case.remove"`
+	Tag  string `json:"tag,omitempty" maxLength:"64" doc:"The name of an existing tag, for the tag actions."`
+	Case string `json:"case,omitempty" maxLength:"80" doc:"The name of an existing case, for the case actions."`
 }
 
 // BulkSample is one message of a preview.
@@ -98,8 +99,10 @@ type BulkFolder struct {
 // BulkBatch is a staged, applied or undone action.
 type BulkBatch struct {
 	ID          int64         `json:"id"`
-	Kind        string        `json:"kind" enum:"tag.add,tag.remove"`
-	Tag         string        `json:"tag"`
+	Kind        string        `json:"kind" enum:"tag.add,tag.remove,case.add,case.remove"`
+	Tag         string        `json:"tag,omitempty" doc:"The tag the action is about, for the tag actions."`
+	Case        string        `json:"case,omitempty" doc:"The case the action is about, for the case actions."`
+	Source      string        `json:"source" enum:"user,rule" doc:"Who asked: the person, or the backfill of a rule."`
 	State       string        `json:"state" enum:"staged,applied,undone"`
 	Selection   BulkSelection `json:"selection"`
 	Matched     int           `json:"matched" doc:"Messages the selection matched when it was last counted."`
@@ -116,7 +119,7 @@ type BulkBatch struct {
 
 func batchOut(b search.Batch) BulkBatch {
 	out := BulkBatch{
-		ID: b.ID, Kind: b.Kind, Tag: b.Tag, State: b.State, Matched: b.Matched, WouldChange: b.WouldChange, Changed: b.Changed, Drift: b.Drift,
+		ID: b.ID, Kind: b.Kind, Tag: b.Tag, Case: b.Case, Source: b.Source, State: b.State, Matched: b.Matched, WouldChange: b.WouldChange, Changed: b.Changed, Drift: b.Drift,
 		CreatedAt: b.CreatedAt, AppliedAt: b.AppliedAt, UndoneAt: b.UndoneAt, ExpiresAt: b.ExpiresAt,
 		Selection: BulkSelection{Query: b.Selection.Query, IDs: b.Selection.IDs, ExcludeIDs: b.Selection.ExcludeIDs},
 		Samples:   make([]BulkSample, 0, len(b.Samples)), ByFolder: make([]BulkFolder, 0, len(b.ByMailbox)),
@@ -175,6 +178,8 @@ func registerTags(api huma.API, svc TagService, log *slog.Logger) {
 			return huma.Error409Conflict("A tag with that name exists already.")
 		case errors.Is(err, search.ErrTagNotFound):
 			return huma.Error404NotFound("There is no such tag.")
+		case errors.Is(err, search.ErrCaseNotFound):
+			return huma.Error404NotFound("There is no such case.")
 		case errors.Is(err, search.ErrSelection):
 			return huma.Error400BadRequest("Select messages with a search, or with a list of up to 10,000 ids, and not both.")
 		case errors.Is(err, search.ErrBulkAction):
@@ -262,7 +267,7 @@ func registerTags(api huma.API, svc TagService, log *slog.Logger) {
 			return nil, err
 		}
 		sel := search.Selection{Query: in.Body.Selection.Query, IDs: in.Body.Selection.IDs, ExcludeIDs: in.Body.Selection.ExcludeIDs}
-		b, err := svc.StageBulk(ctx, uid, sel, search.BulkAction{Kind: in.Body.Action.Kind, Tag: in.Body.Action.Tag})
+		b, err := svc.StageBulk(ctx, uid, sel, search.BulkAction{Kind: in.Body.Action.Kind, Tag: in.Body.Action.Tag, Case: in.Body.Action.Case})
 		if err != nil {
 			return nil, fail(err)
 		}

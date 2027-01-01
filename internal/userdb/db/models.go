@@ -29,7 +29,7 @@ type Attachment struct {
 type BulkBatch struct {
 	ID          int64
 	Kind        string
-	TagID       int64
+	TagID       *int64
 	Selection   []byte
 	State       string
 	Matched     int32
@@ -39,6 +39,8 @@ type BulkBatch struct {
 	AppliedAt   *time.Time
 	UndoneAt    *time.Time
 	ExpiresAt   time.Time
+	CaseID      *int64
+	Source      string
 }
 
 type BulkChange struct {
@@ -46,6 +48,26 @@ type BulkChange struct {
 	ContentID     int64
 	PrevSource    *string
 	PrevCreatedAt *time.Time
+	PrevNote      *string
+	PrevAddedAt   *time.Time
+}
+
+type Case struct {
+	ID          int64
+	Name        string
+	Description string
+	Status      string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+type CaseItem struct {
+	CaseID    int64
+	ContentID int64
+	StableKey string
+	Note      string
+	Source    string
+	AddedAt   time.Time
 }
 
 type Content struct {
@@ -175,6 +197,25 @@ type Owner struct {
 type ReadState struct {
 	ContentID int64
 	ReadAt    time.Time
+}
+
+type Rule struct {
+	ID             int64
+	Name           string
+	Query          string
+	Enabled        bool
+	AppliedThrough int64
+	MatchedTotal   int64
+	LastRunAt      *time.Time
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+type RuleAction struct {
+	ID     int64
+	RuleID int64
+	TagID  *int64
+	CaseID *int64
 }
 
 type Suppression struct {

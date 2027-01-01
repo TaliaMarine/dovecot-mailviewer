@@ -47,6 +47,147 @@ components:
         - with
         - without
       type: object
+    AutoRule:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/AutoRule.json
+          format: uri
+          readOnly: true
+          type: string
+        actions:
+          items:
+            $ref: "#/components/schemas/RuleActionBody"
+          type: array
+        created_at:
+          format: date-time
+          type: string
+        enabled:
+          type: boolean
+        id:
+          format: int64
+          type: integer
+        last_run_at:
+          format: date-time
+          type: string
+        matched_total:
+          description: Messages the rule has acted on.
+          format: int64
+          type: integer
+        name:
+          type: string
+        query:
+          description: In the search language. It is looked at for each new message once its text has been read.
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+      required:
+        - id
+        - name
+        - query
+        - enabled
+        - actions
+        - matched_total
+        - created_at
+        - updated_at
+      type: object
+    AutoRuleBackfillOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/AutoRuleBackfillOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        batches:
+          description: One staged batch for each action. Apply each with POST /bulk/{id}/apply, and undo it with POST /bulk/{id}/undo.
+          items:
+            $ref: "#/components/schemas/BulkBatch"
+          type: array
+      required:
+        - batches
+      type: object
+    AutoRuleCreateInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/AutoRuleCreateInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        actions:
+          items:
+            $ref: "#/components/schemas/RuleActionBody"
+          maxItems: 8
+          minItems: 1
+          type:
+            - array
+            - "null"
+        name:
+          maxLength: 80
+          minLength: 1
+          type: string
+        query:
+          maxLength: 500
+          minLength: 1
+          type: string
+      required:
+        - name
+        - query
+        - actions
+      type: object
+    AutoRulePatchInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/AutoRulePatchInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        actions:
+          items:
+            $ref: "#/components/schemas/RuleActionBody"
+          maxItems: 8
+          minItems: 1
+          type: array
+        enabled:
+          description: "Turning a rule on starts it at the newest message: mail that came while it was off is not touched."
+          type: boolean
+        name:
+          maxLength: 80
+          minLength: 1
+          type: string
+        query:
+          maxLength: 500
+          minLength: 1
+          type: string
+      type: object
+    AutoRulesOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/AutoRulesOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        rules:
+          items:
+            $ref: "#/components/schemas/AutoRule"
+          type: array
+      required:
+        - rules
+      type: object
     Build:
       additionalProperties: false
       properties:
@@ -62,19 +203,23 @@ components:
     BulkActionIn:
       additionalProperties: false
       properties:
+        case:
+          description: The name of an existing case, for the case actions.
+          maxLength: 80
+          type: string
         kind:
           enum:
             - tag.add
             - tag.remove
+            - case.add
+            - case.remove
           type: string
         tag:
-          description: The name of an existing tag.
+          description: The name of an existing tag, for the tag actions.
           maxLength: 64
-          minLength: 1
           type: string
       required:
         - kind
-        - tag
       type: object
     BulkBatch:
       additionalProperties: false
@@ -94,6 +239,9 @@ components:
           items:
             $ref: "#/components/schemas/BulkFolder"
           type: array
+        case:
+          description: The case the action is about, for the case actions.
+          type: string
         changed:
           description: Messages the action changed, once applied.
           format: int64
@@ -116,6 +264,8 @@ components:
           enum:
             - tag.add
             - tag.remove
+            - case.add
+            - case.remove
           type: string
         matched:
           description: Messages the selection matched when it was last counted.
@@ -128,6 +278,12 @@ components:
           type: array
         selection:
           $ref: "#/components/schemas/BulkSelection"
+        source:
+          description: "Who asked: the person, or the backfill of a rule."
+          enum:
+            - user
+            - rule
+          type: string
         state:
           enum:
             - staged
@@ -135,6 +291,7 @@ components:
             - undone
           type: string
         tag:
+          description: The tag the action is about, for the tag actions.
           type: string
         undone_at:
           format: date-time
@@ -146,7 +303,7 @@ components:
       required:
         - id
         - kind
-        - tag
+        - source
         - state
         - selection
         - matched
@@ -252,6 +409,228 @@ components:
       required:
         - selection
         - action
+      type: object
+    Case:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/Case.json
+          format: uri
+          readOnly: true
+          type: string
+        count:
+          description: Messages in the case, those that have left the server included.
+          format: int64
+          type: integer
+        created_at:
+          format: date-time
+          type: string
+        description:
+          type: string
+        first_at:
+          description: When the oldest message of the case arrived.
+          format: date-time
+          type: string
+        id:
+          format: int64
+          type: integer
+        last_at:
+          description: When the newest message of the case arrived.
+          format: date-time
+          type: string
+        name:
+          description: Up to 80 characters. Search with case:name.
+          type: string
+        status:
+          enum:
+            - open
+            - closed
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+      required:
+        - id
+        - name
+        - description
+        - status
+        - count
+        - created_at
+        - updated_at
+      type: object
+    CaseCreateInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/CaseCreateInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        description:
+          maxLength: 5000
+          type: string
+        name:
+          maxLength: 80
+          minLength: 1
+          type: string
+      required:
+        - name
+      type: object
+    CaseGap:
+      additionalProperties: false
+      properties:
+        days:
+          format: int64
+          type: integer
+        from:
+          format: date-time
+          type: string
+        to:
+          format: date-time
+          type: string
+      required:
+        - from
+        - to
+        - days
+      type: object
+    CaseItem:
+      additionalProperties: false
+      properties:
+        added_at:
+          format: date-time
+          type: string
+        from:
+          $ref: "#/components/schemas/SearchPerson"
+        has_attachments:
+          type: boolean
+        id:
+          description: "The id of the search results: open the message with it, or select it in a bulk action."
+          format: int64
+          type: integer
+        mailbox:
+          description: The folder the message is in now. Empty for a message that has left the server.
+          type: string
+        note:
+          type: string
+        received_at:
+          format: date-time
+          type: string
+        removed:
+          description: The message is gone from the server. What is shown is what the index remembers of it.
+          type: boolean
+        source:
+          description: Who put it in the case.
+          enum:
+            - user
+            - rule
+            - ai
+            - mcp
+          type: string
+        subject:
+          type: string
+      required:
+        - id
+        - subject
+        - from
+        - received_at
+        - source
+        - added_at
+      type: object
+    CaseItemNoteInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/CaseItemNoteInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        note:
+          description: The note on this message in this case. Empty takes it away.
+          maxLength: 5000
+          type: string
+      required:
+        - note
+      type: object
+    CasePatchInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/CasePatchInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        description:
+          maxLength: 5000
+          type: string
+        name:
+          maxLength: 80
+          minLength: 1
+          type: string
+        status:
+          enum:
+            - open
+            - closed
+          type: string
+      type: object
+    CaseTimeline:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/CaseTimeline.json
+          format: uri
+          readOnly: true
+          type: string
+        case:
+          $ref: "#/components/schemas/Case"
+        gaps:
+          description: Silences of at least gap_days days between two messages.
+          items:
+            $ref: "#/components/schemas/CaseGap"
+          type: array
+        hidden:
+          description: Messages of the case that are not shown because they are ignored.
+          format: int64
+          type: integer
+        items:
+          description: Oldest first.
+          items:
+            $ref: "#/components/schemas/CaseItem"
+          type: array
+        truncated:
+          description: The case holds more messages than are shown.
+          type: boolean
+      required:
+        - case
+        - items
+        - gaps
+        - hidden
+      type: object
+    CasesOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/CasesOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        cases:
+          items:
+            $ref: "#/components/schemas/Case"
+          type: array
+      required:
+        - cases
       type: object
     ConnectInputBody:
       additionalProperties: false
@@ -1245,6 +1624,24 @@ components:
       required:
         - exception
       type: object
+    RuleActionBody:
+      additionalProperties: false
+      properties:
+        kind:
+          description: Add a tag, or put the message in a case.
+          enum:
+            - tag
+            - case
+          type: string
+        name:
+          description: The name of an existing tag or case.
+          maxLength: 80
+          minLength: 1
+          type: string
+      required:
+        - kind
+        - name
+      type: object
     RulesOutputBody:
       additionalProperties: false
       properties:
@@ -1267,6 +1664,13 @@ components:
       properties:
         answered:
           type: boolean
+        cases:
+          description: The names of the person's cases the message is in.
+          items:
+            type: string
+          type:
+            - array
+            - "null"
         flagged:
           type: boolean
         from:
@@ -1805,6 +2209,223 @@ paths:
       summary: Undo an applied batch
       tags:
         - tags
+  /cases:
+    get:
+      operationId: list-cases
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CasesOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: The person's cases, open ones first
+      tags:
+        - cases
+    post:
+      description: Cases live in the app and are never written to the mail server. Fill one with a bulk action (case.add).
+      operationId: create-case
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CaseCreateInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Case"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Make a case
+      tags:
+        - cases
+  /cases/{id}:
+    delete:
+      description: Takes away the case and the notes on its messages. The messages are not touched.
+      operationId: delete-case
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Delete a case
+      tags:
+        - cases
+    get:
+      operationId: get-case
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Case"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: One case
+      tags:
+        - cases
+    patch:
+      operationId: update-case
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CasePatchInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Case"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Rename a case, change its description, or open or close it
+      tags:
+        - cases
+  /cases/{id}/items/{message}/note:
+    put:
+      operationId: put-case-item-note
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+        - description: The id of the message in the search results.
+          in: path
+          name: message
+          required: true
+          schema:
+            description: The id of the message in the search results.
+            format: int64
+            minimum: 1
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CaseItemNoteInputBody"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Write the note on one message of a case
+      tags:
+        - cases
+  /cases/{id}/timeline:
+    get:
+      description: The messages of the case, oldest first, with the silences between them. Ignored messages are left out and counted; a message that has left the server is shown as what the index remembers of it.
+      operationId: get-case-timeline
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+        - description: How long a silence must be to be listed as a gap.
+          explode: false
+          in: query
+          name: gap_days
+          schema:
+            default: 14
+            description: How long a silence must be to be listed as a gap.
+            format: int64
+            maximum: 3650
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CaseTimeline"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: A case as a timeline
+      tags:
+        - cases
   /connection:
     delete:
       description: The mailbox on the server is not touched.
@@ -3037,6 +3658,144 @@ paths:
       summary: Which of these messages are read in this app
       tags:
         - read
+  /rules:
+    get:
+      operationId: list-rules
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutoRulesOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: The person's rules
+      tags:
+        - rules
+    post:
+      description: A rule adds tags and puts messages in cases. It applies to mail that arrives after it is made. To apply it to mail that is here already, stage a backfill with POST /rules/{id}/backfill. Nothing here changes the mail server.
+      operationId: create-rule
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutoRuleCreateInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutoRule"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Make a rule
+      tags:
+        - rules
+  /rules/{id}:
+    delete:
+      description: What the rule has tagged stays tagged.
+      operationId: delete-rule
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Delete a rule
+      tags:
+        - rules
+    patch:
+      operationId: update-rule
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutoRulePatchInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutoRule"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Change a rule
+      tags:
+        - rules
+  /rules/{id}/backfill:
+    post:
+      description: Stages one bulk batch for each of the rule's actions, with the usual preview. Nothing changes until a batch is applied, and an applied batch can be undone for 24 hours.
+      operationId: backfill-rule
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutoRuleBackfillOutputBody"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Stage what a rule would do to the mail that is here already
+      tags:
+        - rules
   /search:
     get:
       description: Searches the subject, the people and the text of the messages that the index holds. A message is found by its subject as soon as its metadata is indexed, and by its text once the text is read. Folders left out of the index, and messages with no copy left on the server, are never returned.

@@ -49,6 +49,10 @@ type Options struct {
 	Lenses LensService
 	// Tags are the person's own labels, and the bulk actions that apply them. Nil leaves the endpoints out.
 	Tags TagService
+	// Cases are the person's collections of messages for a matter. Nil leaves the endpoints out.
+	Cases CaseService
+	// Rules tag and collect new mail by a query. Nil leaves the endpoints out.
+	Rules AutoRuleService
 	// Exports write selections of messages to files. Nil leaves the endpoints out.
 	Exports ExportService
 	// Notes are the person's private notes on messages. Nil leaves the endpoints out.
@@ -166,6 +170,12 @@ func New(mux *http.ServeMux, b Build, opt Options) huma.API {
 	}
 	if opt.Tags != nil || opt.MailDocOnly {
 		registerTags(api, opt.Tags, log)
+	}
+	if opt.Cases != nil || opt.MailDocOnly {
+		registerCases(api, opt.Cases, log)
+	}
+	if opt.Rules != nil || opt.MailDocOnly {
+		registerAutoRules(api, opt.Rules, log)
 	}
 	if opt.Notes != nil || opt.MailDocOnly {
 		registerNotes(api, opt.Notes, log)

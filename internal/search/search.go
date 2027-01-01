@@ -54,6 +54,8 @@ type Hit struct {
 	SubjectParts, SnippetParts []Part
 	// Tags are the names of the person's tags on the message.
 	Tags []string
+	// Cases are the names of the person's cases the message is in.
+	Cases []string
 	// HasNote says the person wrote a note on the message.
 	HasNote bool
 }
@@ -145,6 +147,9 @@ func (s *Service) SearchBy(ctx context.Context, userID int64, text string, limit
 		return nil, err
 	}
 	if err := highlight(ctx, pool, out, plan.Words); err != nil {
+		return nil, err
+	}
+	if err := loadCases(ctx, pool, out); err != nil {
 		return nil, err
 	}
 	if err := loadTags(ctx, pool, out); err != nil {

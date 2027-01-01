@@ -82,6 +82,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The person's cases, open ones first */
+        get: operations["list-cases"];
+        put?: never;
+        /**
+         * Make a case
+         * @description Cases live in the app and are never written to the mail server. Fill one with a bulk action (case.add).
+         */
+        post: operations["create-case"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One case */
+        get: operations["get-case"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a case
+         * @description Takes away the case and the notes on its messages. The messages are not touched.
+         */
+        delete: operations["delete-case"];
+        options?: never;
+        head?: never;
+        /** Rename a case, change its description, or open or close it */
+        patch: operations["update-case"];
+        trace?: never;
+    };
+    "/cases/{id}/items/{message}/note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Write the note on one message of a case */
+        put: operations["put-case-item-note"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cases/{id}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A case as a timeline
+         * @description The messages of the case, oldest first, with the silences between them. Ignored messages are left out and counted; a message that has left the server is shown as what the index remembers of it.
+         */
+        get: operations["get-case-timeline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/connection": {
         parameters: {
             query?: never;
@@ -588,6 +668,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The person's rules */
+        get: operations["list-rules"];
+        put?: never;
+        /**
+         * Make a rule
+         * @description A rule adds tags and puts messages in cases. It applies to mail that arrives after it is made. To apply it to mail that is here already, stage a backfill with POST /rules/{id}/backfill. Nothing here changes the mail server.
+         */
+        post: operations["create-rule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a rule
+         * @description What the rule has tagged stays tagged.
+         */
+        delete: operations["delete-rule"];
+        options?: never;
+        head?: never;
+        /** Change a rule */
+        patch: operations["update-rule"];
+        trace?: never;
+    };
+    "/rules/{id}/backfill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stage what a rule would do to the mail that is here already
+         * @description Stages one bulk batch for each of the rule's actions, with the usual preview. Nothing changes until a batch is applied, and an applied batch can be undone for 24 hours.
+         */
+        post: operations["backfill-rule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/search": {
         parameters: {
             query?: never;
@@ -783,6 +925,75 @@ export interface components {
             /** Format: int64 */
             without: number;
         };
+        AutoRule: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/AutoRule.json
+             */
+            readonly $schema?: string;
+            actions: components["schemas"]["RuleActionBody"][];
+            /** Format: date-time */
+            created_at: string;
+            enabled: boolean;
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            last_run_at?: string;
+            /**
+             * Format: int64
+             * @description Messages the rule has acted on.
+             */
+            matched_total: number;
+            name: string;
+            /** @description In the search language. It is looked at for each new message once its text has been read. */
+            query: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AutoRuleBackfillOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/AutoRuleBackfillOutputBody.json
+             */
+            readonly $schema?: string;
+            /** @description One staged batch for each action. Apply each with POST /bulk/{id}/apply, and undo it with POST /bulk/{id}/undo. */
+            batches: components["schemas"]["BulkBatch"][];
+        };
+        AutoRuleCreateInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/AutoRuleCreateInputBody.json
+             */
+            readonly $schema?: string;
+            actions: components["schemas"]["RuleActionBody"][] | null;
+            name: string;
+            query: string;
+        };
+        AutoRulePatchInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/AutoRulePatchInputBody.json
+             */
+            readonly $schema?: string;
+            actions?: components["schemas"]["RuleActionBody"][];
+            /** @description Turning a rule on starts it at the newest message: mail that came while it was off is not touched. */
+            enabled?: boolean;
+            name?: string;
+            query?: string;
+        };
+        AutoRulesOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/AutoRulesOutputBody.json
+             */
+            readonly $schema?: string;
+            rules: components["schemas"]["AutoRule"][];
+        };
         Build: {
             /** @description Source revision. */
             commit?: string;
@@ -790,10 +1001,12 @@ export interface components {
             version: string;
         };
         BulkActionIn: {
+            /** @description The name of an existing case, for the case actions. */
+            case?: string;
             /** @enum {string} */
-            kind: "tag.add" | "tag.remove";
-            /** @description The name of an existing tag. */
-            tag: string;
+            kind: "tag.add" | "tag.remove" | "case.add" | "case.remove";
+            /** @description The name of an existing tag, for the tag actions. */
+            tag?: string;
         };
         BulkBatch: {
             /**
@@ -806,6 +1019,8 @@ export interface components {
             applied_at?: string;
             /** @description Where the selection's messages are, when staged. */
             by_folder: components["schemas"]["BulkFolder"][];
+            /** @description The case the action is about, for the case actions. */
+            case?: string;
             /**
              * Format: int64
              * @description Messages the action changed, once applied.
@@ -826,7 +1041,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             /** @enum {string} */
-            kind: "tag.add" | "tag.remove";
+            kind: "tag.add" | "tag.remove" | "case.add" | "case.remove";
             /**
              * Format: int64
              * @description Messages the selection matched when it was last counted.
@@ -835,9 +1050,15 @@ export interface components {
             /** @description Up to five of the newest messages of the selection, when staged. */
             samples: components["schemas"]["BulkSample"][];
             selection: components["schemas"]["BulkSelection"];
+            /**
+             * @description Who asked: the person, or the backfill of a rule.
+             * @enum {string}
+             */
+            source: "user" | "rule";
             /** @enum {string} */
             state: "staged" | "applied" | "undone";
-            tag: string;
+            /** @description The tag the action is about, for the tag actions. */
+            tag?: string;
             /** Format: date-time */
             undone_at?: string;
             /**
@@ -886,6 +1107,133 @@ export interface components {
             readonly $schema?: string;
             action: components["schemas"]["BulkActionIn"];
             selection: components["schemas"]["BulkSelection"];
+        };
+        Case: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/Case.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: int64
+             * @description Messages in the case, those that have left the server included.
+             */
+            count: number;
+            /** Format: date-time */
+            created_at: string;
+            description: string;
+            /**
+             * Format: date-time
+             * @description When the oldest message of the case arrived.
+             */
+            first_at?: string;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: date-time
+             * @description When the newest message of the case arrived.
+             */
+            last_at?: string;
+            /** @description Up to 80 characters. Search with case:name. */
+            name: string;
+            /** @enum {string} */
+            status: "open" | "closed";
+            /** Format: date-time */
+            updated_at: string;
+        };
+        CaseCreateInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/CaseCreateInputBody.json
+             */
+            readonly $schema?: string;
+            description?: string;
+            name: string;
+        };
+        CaseGap: {
+            /** Format: int64 */
+            days: number;
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+        };
+        CaseItem: {
+            /** Format: date-time */
+            added_at: string;
+            from: components["schemas"]["SearchPerson"];
+            has_attachments?: boolean;
+            /**
+             * Format: int64
+             * @description The id of the search results: open the message with it, or select it in a bulk action.
+             */
+            id: number;
+            /** @description The folder the message is in now. Empty for a message that has left the server. */
+            mailbox?: string;
+            note?: string;
+            /** Format: date-time */
+            received_at: string;
+            /** @description The message is gone from the server. What is shown is what the index remembers of it. */
+            removed?: boolean;
+            /**
+             * @description Who put it in the case.
+             * @enum {string}
+             */
+            source: "user" | "rule" | "ai" | "mcp";
+            subject: string;
+        };
+        CaseItemNoteInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/CaseItemNoteInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description The note on this message in this case. Empty takes it away. */
+            note: string;
+        };
+        CasePatchInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/CasePatchInputBody.json
+             */
+            readonly $schema?: string;
+            description?: string;
+            name?: string;
+            /** @enum {string} */
+            status?: "open" | "closed";
+        };
+        CaseTimeline: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/CaseTimeline.json
+             */
+            readonly $schema?: string;
+            case: components["schemas"]["Case"];
+            /** @description Silences of at least gap_days days between two messages. */
+            gaps: components["schemas"]["CaseGap"][];
+            /**
+             * Format: int64
+             * @description Messages of the case that are not shown because they are ignored.
+             */
+            hidden: number;
+            /** @description Oldest first. */
+            items: components["schemas"]["CaseItem"][];
+            /** @description The case holds more messages than are shown. */
+            truncated?: boolean;
+        };
+        CasesOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/CasesOutputBody.json
+             */
+            readonly $schema?: string;
+            cases: components["schemas"]["Case"][];
         };
         ConnectInputBody: {
             /**
@@ -1453,6 +1801,15 @@ export interface components {
             /** @description The message is shown because of an exception: a rule still matches it. */
             exception: boolean;
         };
+        RuleActionBody: {
+            /**
+             * @description Add a tag, or put the message in a case.
+             * @enum {string}
+             */
+            kind: "tag" | "case";
+            /** @description The name of an existing tag or case. */
+            name: string;
+        };
         RulesOutputBody: {
             /**
              * Format: uri
@@ -1464,6 +1821,8 @@ export interface components {
         };
         SearchHit: {
             answered: boolean;
+            /** @description The names of the person's cases the message is in. */
+            cases?: string[] | null;
             flagged: boolean;
             from: components["schemas"]["SearchPerson"];
             /**
@@ -1835,6 +2194,232 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BulkBatch"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CasesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-case": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaseCreateInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Case"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-case": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Case"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-case": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-case": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CasePatchInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Case"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "put-case-item-note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                /** @description The id of the message in the search results. */
+                message: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaseItemNoteInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-case-timeline": {
+        parameters: {
+            query?: {
+                /** @description How long a silence must be to be listed as a gap. */
+                gap_days?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseTimeline"];
                 };
             };
             /** @description Error */
@@ -3293,6 +3878,163 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReadLookupOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoRulesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutoRuleCreateInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoRule"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutoRulePatchInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoRule"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "backfill-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoRuleBackfillOutputBody"];
                 };
             };
             /** @description Error */

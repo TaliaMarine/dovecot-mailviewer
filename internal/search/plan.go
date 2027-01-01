@@ -32,7 +32,7 @@ type Plan struct {
 // position, rather than matching nothing and looking like a search that found nothing.
 var notYet = map[string]string{
 	"bcc": "bcc:", "cat": "cat:", "taxonomy": "taxonomy:", "bundle": "bundle:", "entity": "entity:",
-	"amount": "amount:", "currency": "currency:", "lang": "lang:", "case": "case:",
+	"amount": "amount:", "currency": "currency:", "lang": "lang:",
 	"near": "near:", "like": "like:", "dkim": "dkim:", "attachment": "attachment:",
 }
 
@@ -467,6 +467,12 @@ func (c *compiler) field(n *query.Field) (string, error) {
 		return c.lens(n)
 	case "tag":
 		return c.tag(n)
+	case "case":
+		name := strings.TrimSpace(n.Value)
+		if name == "" {
+			return "", &query.Error{At: n.At, Msg: "case: write the name of a case"}
+		}
+		return fmt.Sprintf("exists (select 1 from case_items ci join cases k on k.id = ci.case_id where ci.content_id = c.id and lower(k.name) = lower(%s))", c.arg(name)), nil
 	case "note":
 		return fmt.Sprintf("exists (select 1 from notes nt where nt.content_id = c.id and nt.body ilike %s)", c.arg("%"+escapeLike(n.Value)+"%")), nil
 	case "thread":
@@ -707,10 +713,16 @@ func (c *compiler) has(n *query.Field) (string, error) {
 	if v == "note" {
 		return "exists (select 1 from notes nt where nt.content_id = c.id)", nil
 	}
+	if v == "case" {
+		return "exists (select 1 from case_items ci where ci.content_id = c.id)", nil
+	}
+	if v == "tag" {
+		return "exists (select 1 from content_tags ct where ct.content_id = c.id)", nil
+	}
 	if cond, ok := attachmentKinds[v]; ok {
 		return "exists (select 1 from attachments at where at.content_id = c.id and " + cond + ")", nil
 	}
-	return "", &query.Error{At: n.At, Msg: "has: knows attachment, note, pdf, image, docx and xlsx"}
+	return "", &query.Error{At: n.At, Msg: "has: knows attachment, note, case, tag, pdf, image, docx and xlsx"}
 }
 
 // globToLike turns a file name pattern into an ILIKE pattern: * is any run of characters and ? is one. A name with

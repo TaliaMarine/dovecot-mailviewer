@@ -40,6 +40,10 @@ type Deps struct {
 	Lenses api.LensService
 	// Tags and the bulk actions that apply them. Nil leaves the endpoints out.
 	Tags api.TagService
+	// Cases are the person's collections of messages. Nil leaves the endpoints out.
+	Cases api.CaseService
+	// Rules tag and collect new mail by a query. Nil leaves the endpoints out.
+	Rules api.AutoRuleService
 	// Exports write selections of messages to files. Nil leaves the endpoints out.
 	Exports api.ExportService
 	// Notes are the person's private notes on messages. Nil leaves the endpoints out.
@@ -82,7 +86,7 @@ func NewHandler(d Deps) http.Handler {
 	})
 	mux.Handle("GET /metrics", promhttp.HandlerFor(d.Telemetry.Registry, promhttp.HandlerOpts{}))
 
-	api.New(mux, d.Build, api.Options{Auth: d.Auth, Mail: d.Mail, Sync: d.Sync, Search: d.Search, Ignore: d.Ignore, Lenses: d.Lenses, Tags: d.Tags, Exports: d.Exports, Notes: d.Notes, Read: d.Read, Log: d.Log})
+	api.New(mux, d.Build, api.Options{Auth: d.Auth, Mail: d.Mail, Sync: d.Sync, Search: d.Search, Ignore: d.Ignore, Lenses: d.Lenses, Tags: d.Tags, Cases: d.Cases, Rules: d.Rules, Exports: d.Exports, Notes: d.Notes, Read: d.Read, Log: d.Log})
 	if d.Auth != nil {
 		var wrap func(http.Handler) http.Handler
 		if d.AuthLimiter != nil {

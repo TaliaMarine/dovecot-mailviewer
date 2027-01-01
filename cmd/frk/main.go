@@ -218,6 +218,8 @@ func serve() error {
 	var ignoreSvc api.IgnoreService
 	var lensSvc api.LensService
 	var tagSvc api.TagService
+	var caseSvc api.CaseService
+	var ruleSvc api.AutoRuleService
 	var exportSvc api.ExportService
 	var noteSvc api.NoteService
 	var readSvc api.ReadService
@@ -311,6 +313,7 @@ func serve() error {
 	if authSvc != nil {
 		ss := &search.Service{Users: users}
 		searchSvc, ignoreSvc, lensSvc, readSvc, tagSvc, noteSvc = ss, ss, ss, ss, ss, ss
+		caseSvc, ruleSvc = ss, ss
 	}
 
 	var web *webui.Handler
@@ -338,6 +341,8 @@ func serve() error {
 			Ignore:         ignoreSvc,
 			Lenses:         lensSvc,
 			Tags:           tagSvc,
+			Cases:          caseSvc,
+			Rules:          ruleSvc,
 			Exports:        exportSvc,
 			Notes:          noteSvc,
 			Read:           readSvc,

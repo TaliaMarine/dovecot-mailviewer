@@ -15,6 +15,7 @@ import (
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/imap"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/jobs"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/mailbox"
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/search"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/store/db"
 )
 
@@ -59,6 +60,39 @@ func (PollArgs) Kind() string { return "sync_poll" }
 
 func (PollArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{Queue: Queue, MaxAttempts: 1, UniqueOpts: unique()}
+}
+
+// RulesArgs applies a user's rules to the mail that has come since they last ran (docs/spec/06 §3).
+type RulesArgs struct {
+	UserID int64 `json:"user_id"`
+}
+
+func (RulesArgs) Kind() string { return "apply_rules" }
+
+func (RulesArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: Queue, MaxAttempts: 3, UniqueOpts: unique()}
+}
+
+type rulesWorker struct {
+	river.WorkerDefaults[RulesArgs]
+	sy  *Syncer
+	log *slog.Logger
+}
+
+func (w *rulesWorker) Work(ctx context.Context, job *river.Job[RulesArgs]) error {
+	n, err := w.sy.searchSvc().RunAutoRules(ctx, job.Args.UserID)
+	if n > 0 {
+		w.log.InfoContext(ctx, "rules applied", "user", job.Args.UserID, "messages", n)
+	}
+	return err
+}
+
+func (s *Syncer) searchSvc() *search.Service { return &search.Service{Users: s.users} }
+
+// EnqueueRules queues the running of a user's rules. It does nothing if one is already waiting or running.
+func EnqueueRules(ctx context.Context, c *river.Client[pgx.Tx], userID int64) error {
+	_, err := c.Insert(ctx, RulesArgs{UserID: userID}, nil)
+	return err
 }
 
 // unique keeps one job per set of arguments waiting or running. Finished jobs do not count, so the next poll can queue
@@ -135,6 +169,11 @@ func (w *mailboxWorker) Work(ctx context.Context, job *river.Job[MailboxArgs]) e
 				return err
 			}
 		}
+		if res.Added > 0 || res.Read > 0 {
+			if err := EnqueueRules(ctx, river.ClientFromContext[pgx.Tx](ctx), job.Args.UserID); err != nil {
+				return err
+			}
+		}
 		if res != (Result{}) {
 			w.log.InfoContext(ctx, "mailbox synced", "user", job.Args.UserID, "mailbox", job.Args.Mailbox,
 				"added", res.Added, "read", res.Read, "expunged", res.Expunged, "flags", res.FlagsChanged, "reset", res.Reset)
@@ -170,6 +209,9 @@ func (w *pollWorker) Work(ctx context.Context, _ *river.Job[PollArgs]) error {
 		if err := w.sy.EnqueueOCR(ctx, c, id); err != nil {
 			return err
 		}
+		if err := EnqueueRules(ctx, c, id); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -182,6 +224,7 @@ func (s *Syncer) Install(o *jobs.Options, control *db.Queries, log *slog.Logger)
 		river.AddWorker(w, &mailboxWorker{sy: s, log: log})
 		river.AddWorker(w, &pollWorker{q: control, sy: s})
 		river.AddWorker(w, &ocrWorker{sy: s, log: log})
+		river.AddWorker(w, &rulesWorker{sy: s, log: log})
 	}
 	// A few passes at once, no more: Dovecot must never be overloaded (04 §1).
 	o.Queues = map[string]river.QueueConfig{Queue: {MaxWorkers: 4}, OCRQueue: {MaxWorkers: 1}}

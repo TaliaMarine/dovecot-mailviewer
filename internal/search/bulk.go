@@ -38,8 +38,10 @@ const (
 	// UndoWindow is how long an applied batch can be undone.
 	UndoWindow = 24 * time.Hour
 	// Actions.
-	TagAdd    = "tag.add"
-	TagRemove = "tag.remove"
+	TagAdd     = "tag.add"
+	TagRemove  = "tag.remove"
+	CaseAdd    = "case.add"
+	CaseRemove = "case.remove"
 )
 
 // Selection is the messages an action is about: everything a query matches now (less ExcludeIDs), or a list of messages.
@@ -51,9 +53,15 @@ type Selection struct {
 
 // BulkAction is what to do to a selection.
 type BulkAction struct {
-	Kind string // TagAdd or TagRemove
-	Tag  string // the name of an existing tag
+	Kind string // TagAdd, TagRemove, CaseAdd or CaseRemove
+	Tag  string // the name of an existing tag, for the tag actions
+	Case string // the name of an existing case, for the case actions
+	// Source says who asked: "user" (the default), or "rule" for the backfill of a rule.
+	Source string
 }
+
+func (a BulkAction) forCase() bool { return a.Kind == CaseAdd || a.Kind == CaseRemove }
+func (a BulkAction) adds() bool    { return a.Kind == TagAdd || a.Kind == CaseAdd }
 
 // Sample is one message of a preview.
 type Sample struct {
@@ -75,7 +83,9 @@ type BatchMailbox struct {
 type Batch struct {
 	ID          int64
 	Kind        string
-	Tag         string
+	Tag         string // the tag the action is about, for the tag actions
+	Case        string // the case the action is about, for the case actions
+	Source      string // user or rule
 	State       string // staged, applied or undone
 	Selection   Selection
 	Matched     int // messages the selection matched when last counted
@@ -179,16 +189,44 @@ func (s *Service) tagID(ctx context.Context, q interface {
 	return id, err
 }
 
-// StageBulk counts what an action would do and records it, without doing it. The tag must exist.
+// bulkTarget is the tag or the case an action is about.
+type bulkTarget struct {
+	isCase bool
+	id     int64
+}
+
+func (s *Service) targetOf(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, act BulkAction) (bulkTarget, error) {
+	switch act.Kind {
+	case TagAdd, TagRemove:
+		id, err := s.tagID(ctx, q, act.Tag)
+		return bulkTarget{id: id}, err
+	case CaseAdd, CaseRemove:
+		id, err := s.caseID(ctx, q, act.Case)
+		return bulkTarget{isCase: true, id: id}, err
+	}
+	return bulkTarget{}, ErrBulkAction
+}
+
+// StageBulk counts what an action would do and records it, without doing it. The tag or case must exist.
 func (s *Service) StageBulk(ctx context.Context, userID int64, sel Selection, act BulkAction) (Batch, error) {
-	if act.Kind != TagAdd && act.Kind != TagRemove {
+	switch act.Kind {
+	case TagAdd, TagRemove, CaseAdd, CaseRemove:
+	default:
+		return Batch{}, ErrBulkAction
+	}
+	if act.Source == "" {
+		act.Source = "user"
+	}
+	if act.Source != "user" && act.Source != "rule" {
 		return Batch{}, ErrBulkAction
 	}
 	pool, err := s.Users.For(ctx, userID)
 	if err != nil {
 		return Batch{}, err
 	}
-	tagID, err := s.tagID(ctx, pool, act.Tag)
+	tgt, err := s.targetOf(ctx, pool, act)
 	if err != nil {
 		return Batch{}, err
 	}
@@ -196,17 +234,21 @@ func (s *Service) StageBulk(ctx context.Context, userID int64, sel Selection, ac
 	if err != nil {
 		return Batch{}, err
 	}
-	b := Batch{Kind: act.Kind, State: "staged", Selection: sel}
+	b := Batch{Kind: act.Kind, State: "staged", Selection: sel, Source: act.Source}
 	if err := pool.QueryRow(ctx, "select count(*) from ("+selSQL+") s", args...).Scan(&b.Matched); err != nil {
 		return Batch{}, err
 	}
-	tagArgs := append(append([]any{}, args...), tagID)
+	tagArgs := append(append([]any{}, args...), tgt.id)
 	have := "exists"
-	if act.Kind == TagAdd {
+	if act.adds() {
 		have = "not exists"
 	}
-	if err := pool.QueryRow(ctx, fmt.Sprintf("select count(*) from (%s) s where %s (select 1 from content_tags ct where ct.content_id = s.id and ct.tag_id = $%d)",
-		selSQL, have, len(tagArgs)), tagArgs...).Scan(&b.WouldChange); err != nil {
+	link := "content_tags ct where ct.content_id = s.id and ct.tag_id"
+	if tgt.isCase {
+		link = "case_items ct where ct.content_id = s.id and ct.case_id"
+	}
+	if err := pool.QueryRow(ctx, fmt.Sprintf("select count(*) from (%s) s where %s (select 1 from %s = $%d)",
+		selSQL, have, link, len(tagArgs)), tagArgs...).Scan(&b.WouldChange); err != nil {
 		return Batch{}, err
 	}
 	rows, err := pool.Query(ctx, "select c.id, c.subject, coalesce(c.from_name, ''), coalesce(c.from_addr, ''), c.received_at, loc.mailbox from ("+selSQL+
@@ -245,40 +287,55 @@ func (s *Service) StageBulk(ctx context.Context, userID int64, sel Selection, ac
 	raw, _ := json.Marshal(sel)
 	// Old batches are cleared as new ones are made: a week after they expired nobody can use them.
 	_, _ = pool.Exec(ctx, `delete from bulk_batches where expires_at < now() - interval '7 days'`)
-	err = pool.QueryRow(ctx, `insert into bulk_batches (kind, tag_id, selection, matched, would_change) values ($1, $2, $3, $4, $5) returning id, created_at, expires_at`,
-		act.Kind, tagID, raw, b.Matched, b.WouldChange).Scan(&b.ID, &b.CreatedAt, &b.ExpiresAt)
+	var tagID, caseID *int64
+	if tgt.isCase {
+		caseID = &tgt.id
+	} else {
+		tagID = &tgt.id
+	}
+	err = pool.QueryRow(ctx, `insert into bulk_batches (kind, tag_id, case_id, source, selection, matched, would_change) values ($1, $2, $3, $4, $5, $6, $7)
+returning id, created_at, expires_at`, act.Kind, tagID, caseID, act.Source, raw, b.Matched, b.WouldChange).Scan(&b.ID, &b.CreatedAt, &b.ExpiresAt)
 	if err != nil {
 		return Batch{}, err
 	}
-	b.Tag = act.Tag
+	b.Tag, b.Case = act.Tag, act.Case
 	return b, nil
 }
 
 // batchRow is a batch as stored.
 type batchRow struct {
-	b     Batch
-	tagID int64
-	raw   []byte
+	b      Batch
+	target bulkTarget
+	raw    []byte
 }
+
+const batchCols = `b.id, b.kind, coalesce(t.name, ''), coalesce(k.name, ''), b.source, b.selection, b.state, b.matched, b.would_change, b.changed,
+b.created_at, b.applied_at, b.undone_at, b.expires_at`
+const batchFrom = `from bulk_batches b left join tags t on t.id = b.tag_id left join cases k on k.id = b.case_id`
 
 func (s *Service) loadBatch(ctx context.Context, q interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }, id int64, lock bool) (batchRow, error) {
 	var r batchRow
-	stmt := `select b.id, b.kind, t.name, b.tag_id, b.selection, b.state, b.matched, b.would_change, b.changed, b.created_at, b.applied_at, b.undone_at, b.expires_at
-from bulk_batches b join tags t on t.id = b.tag_id where b.id = $1`
+	var tagID, caseID *int64
+	stmt := `select ` + batchCols + `, b.tag_id, b.case_id ` + batchFrom + ` where b.id = $1`
 	if lock {
 		stmt += " for update of b"
 	}
-	err := q.QueryRow(ctx, stmt, id).Scan(&r.b.ID, &r.b.Kind, &r.b.Tag, &r.tagID, &r.raw, &r.b.State, &r.b.Matched, &r.b.WouldChange, &r.b.Changed,
-		&r.b.CreatedAt, &r.b.AppliedAt, &r.b.UndoneAt, &r.b.ExpiresAt)
+	err := q.QueryRow(ctx, stmt, id).Scan(&r.b.ID, &r.b.Kind, &r.b.Tag, &r.b.Case, &r.b.Source, &r.raw, &r.b.State, &r.b.Matched, &r.b.WouldChange, &r.b.Changed,
+		&r.b.CreatedAt, &r.b.AppliedAt, &r.b.UndoneAt, &r.b.ExpiresAt, &tagID, &caseID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, ErrBatchNotFound
 	}
-	if err == nil {
-		err = json.Unmarshal(r.raw, &r.b.Selection)
+	if err != nil {
+		return r, err
 	}
-	return r, err
+	if caseID != nil {
+		r.target = bulkTarget{isCase: true, id: *caseID}
+	} else if tagID != nil {
+		r.target = bulkTarget{id: *tagID}
+	}
+	return r, json.Unmarshal(r.raw, &r.b.Selection)
 }
 
 // GetBatch returns one batch.
@@ -300,8 +357,7 @@ func (s *Service) ListBatches(ctx context.Context, userID int64, limit int) ([]B
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}
-	rows, err := pool.Query(ctx, `select b.id, b.kind, t.name, b.selection, b.state, b.matched, b.would_change, b.changed, b.created_at, b.applied_at, b.undone_at, b.expires_at
-from bulk_batches b join tags t on t.id = b.tag_id order by b.created_at desc, b.id desc limit $1`, limit)
+	rows, err := pool.Query(ctx, `select `+batchCols+` `+batchFrom+` order by b.created_at desc, b.id desc limit $1`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -310,7 +366,7 @@ from bulk_batches b join tags t on t.id = b.tag_id order by b.created_at desc, b
 	for rows.Next() {
 		var b Batch
 		var raw []byte
-		if err := rows.Scan(&b.ID, &b.Kind, &b.Tag, &raw, &b.State, &b.Matched, &b.WouldChange, &b.Changed, &b.CreatedAt, &b.AppliedAt, &b.UndoneAt, &b.ExpiresAt); err != nil {
+		if err := rows.Scan(&b.ID, &b.Kind, &b.Tag, &b.Case, &b.Source, &raw, &b.State, &b.Matched, &b.WouldChange, &b.Changed, &b.CreatedAt, &b.AppliedAt, &b.UndoneAt, &b.ExpiresAt); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(raw, &b.Selection)
@@ -349,25 +405,46 @@ func (s *Service) ApplyBulk(ctx context.Context, userID, id int64) (Batch, error
 	if err := tx.QueryRow(ctx, "select count(*) from ("+selSQL+") s", args...).Scan(&matched); err != nil {
 		return Batch{}, err
 	}
-	full := append(append([]any{}, args...), r.tagID, id)
-	tagP, batchP := fmt.Sprintf("$%d", len(args)+1), fmt.Sprintf("$%d", len(args)+2)
+	full := append(append([]any{}, args...), r.target.id, id, r.b.Source)
+	tagP, batchP, srcP := fmt.Sprintf("$%d", len(args)+1), fmt.Sprintf("$%d", len(args)+2), fmt.Sprintf("$%d", len(args)+3)
 	var stmt string
-	if r.b.Kind == TagAdd {
+	switch r.b.Kind {
+	case TagAdd:
 		stmt = fmt.Sprintf(`with sel as (%s), ins as (
   insert into content_tags (content_id, tag_id, stable_key, source)
-  select c.id, %s, c.stable_key, 'user' from contents c join sel on sel.id = c.id
+  select c.id, %s, c.stable_key, %s from contents c join sel on sel.id = c.id
   on conflict do nothing returning content_id)
-insert into bulk_changes (batch_id, content_id) select %s, content_id from ins`, selSQL, tagP, batchP)
-	} else {
+insert into bulk_changes (batch_id, content_id) select %s, content_id from ins`, selSQL, tagP, srcP, batchP)
+	case TagRemove:
 		stmt = fmt.Sprintf(`with sel as (%s), del as (
   delete from content_tags ct using sel where ct.content_id = sel.id and ct.tag_id = %s returning ct.content_id, ct.source, ct.created_at)
 insert into bulk_changes (batch_id, content_id, prev_source, prev_created_at) select %s, content_id, source, created_at from del`, selSQL, tagP, batchP)
+	case CaseAdd:
+		stmt = fmt.Sprintf(`with sel as (%s), ins as (
+  insert into case_items (case_id, content_id, stable_key, source)
+  select %s, c.id, c.stable_key, %s from contents c join sel on sel.id = c.id
+  on conflict do nothing returning content_id)
+insert into bulk_changes (batch_id, content_id) select %s, content_id from ins`, selSQL, tagP, srcP, batchP)
+	case CaseRemove:
+		stmt = fmt.Sprintf(`with sel as (%s), del as (
+  delete from case_items ci using sel where ci.content_id = sel.id and ci.case_id = %s returning ci.content_id, ci.source, ci.note, ci.added_at)
+insert into bulk_changes (batch_id, content_id, prev_source, prev_note, prev_added_at) select %s, content_id, source, note, added_at from del`, selSQL, tagP, batchP)
+	default:
+		return Batch{}, ErrBulkAction
+	}
+	if r.b.Kind == TagRemove || r.b.Kind == CaseRemove {
+		full = full[:len(full)-1] // these statements do not use the source
 	}
 	tag, err := tx.Exec(ctx, stmt, full...)
 	if err != nil {
 		return Batch{}, err
 	}
 	changed := int(tag.RowsAffected())
+	if r.target.isCase {
+		if _, err := tx.Exec(ctx, `update cases set updated_at = now() where id = $1`, r.target.id); err != nil {
+			return Batch{}, err
+		}
+	}
 	err = tx.QueryRow(ctx, `update bulk_batches set state = 'applied', applied_at = now(), matched = $2, changed = $3, expires_at = now() + $4::interval
 where id = $1 returning applied_at, expires_at`, id, matched, changed, fmt.Sprintf("%d seconds", int(UndoWindow.Seconds()))).Scan(&r.b.AppliedAt, &r.b.ExpiresAt)
 	if err != nil {
@@ -381,8 +458,8 @@ where id = $1 returning applied_at, expires_at`, id, matched, changed, fmt.Sprin
 	return r.b, nil
 }
 
-// UndoBulk puts back what an applied batch changed: an added tag is taken off the messages that got it from this batch, and a
-// removed tag is given back, with the source and the time it had. It works for 24 hours after the batch was applied.
+// UndoBulk puts back what an applied batch changed: an added tag (or case) is taken off the messages that got it from this batch,
+// and a removed one is given back, with the source, the note and the time it had. It works for 24 hours after the batch was applied.
 func (s *Service) UndoBulk(ctx context.Context, userID, id int64) (Batch, error) {
 	pool, err := s.Users.For(ctx, userID)
 	if err != nil {
@@ -403,12 +480,19 @@ func (s *Service) UndoBulk(ctx context.Context, userID, id int64) (Batch, error)
 	if time.Now().After(r.b.ExpiresAt) {
 		return Batch{}, ErrBatchExpired
 	}
-	if r.b.Kind == TagAdd {
-		_, err = tx.Exec(ctx, `delete from content_tags ct using bulk_changes bc where bc.batch_id = $1 and ct.content_id = bc.content_id and ct.tag_id = $2`, id, r.tagID)
-	} else {
+	switch r.b.Kind {
+	case TagAdd:
+		_, err = tx.Exec(ctx, `delete from content_tags ct using bulk_changes bc where bc.batch_id = $1 and ct.content_id = bc.content_id and ct.tag_id = $2`, id, r.target.id)
+	case TagRemove:
 		_, err = tx.Exec(ctx, `insert into content_tags (content_id, tag_id, stable_key, source, created_at)
 select bc.content_id, $2, c.stable_key, coalesce(bc.prev_source, 'user'), coalesce(bc.prev_created_at, now())
-from bulk_changes bc join contents c on c.id = bc.content_id where bc.batch_id = $1 on conflict do nothing`, id, r.tagID)
+from bulk_changes bc join contents c on c.id = bc.content_id where bc.batch_id = $1 on conflict do nothing`, id, r.target.id)
+	case CaseAdd:
+		_, err = tx.Exec(ctx, `delete from case_items ci using bulk_changes bc where bc.batch_id = $1 and ci.content_id = bc.content_id and ci.case_id = $2`, id, r.target.id)
+	case CaseRemove:
+		_, err = tx.Exec(ctx, `insert into case_items (case_id, content_id, stable_key, source, note, added_at)
+select $2, bc.content_id, c.stable_key, coalesce(bc.prev_source, 'user'), coalesce(bc.prev_note, ''), coalesce(bc.prev_added_at, now())
+from bulk_changes bc join contents c on c.id = bc.content_id where bc.batch_id = $1 on conflict do nothing`, id, r.target.id)
 	}
 	if err != nil {
 		return Batch{}, err

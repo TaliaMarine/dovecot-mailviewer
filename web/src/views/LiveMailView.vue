@@ -15,6 +15,11 @@ import LiveLensList from '@/components/frk/LiveLensList.vue'
 import LiveExportDialog from '@/components/frk/LiveExportDialog.vue'
 import LiveExportList from '@/components/frk/LiveExportList.vue'
 import LiveNote from '@/components/frk/LiveNote.vue'
+import LiveAutoRules from '@/components/frk/LiveAutoRules.vue'
+import LiveCaseDialog from '@/components/frk/LiveCaseDialog.vue'
+import LiveCaseList from '@/components/frk/LiveCaseList.vue'
+import LiveCaseTimeline from '@/components/frk/LiveCaseTimeline.vue'
+import LivePalette from '@/components/frk/LivePalette.vue'
 import LiveTagDialog from '@/components/frk/LiveTagDialog.vue'
 import LiveTagManager from '@/components/frk/LiveTagManager.vue'
 import LiveTagList from '@/components/frk/LiveTagList.vue'
@@ -29,6 +34,8 @@ import { useLiveMail, type LiveRow } from '@/composables/useLiveMail'
 import { useIgnore } from '@/composables/useIgnore'
 import { useLenses, type Lens, type LensTemplate } from '@/composables/useLenses'
 import { useExports, type Export } from '@/composables/useExports'
+import { useCases, caseQuery, type Case, type CaseBatch } from '@/composables/useCases'
+import { useAutoRules } from '@/composables/useAutoRules'
 import { tagQuery, useTags, type Batch, type Tag } from '@/composables/useTags'
 import { useSearch } from '@/composables/useSearch'
 import type { QueryChip, SearchGroup } from '@/composables/useSearch'
@@ -52,6 +59,8 @@ const ig = useIgnore()
 const lensState = useLenses()
 const tagState = useTags()
 const exportState = useExports()
+const caseState = useCases()
+const ruleState = useAutoRules()
 // Top-level refs, so the template unwraps them.
 const lensList = lensState.lenses
 const suggestForBox = createSuggester(api, () => lensState.lenses.value.map((l) => l.name))
@@ -60,6 +69,10 @@ const lensDialog = ref<InstanceType<typeof LiveLensDialog>>()
 const tagDialog = ref<InstanceType<typeof LiveTagDialog>>()
 const tagManager = ref<InstanceType<typeof LiveTagManager>>()
 const exportDialog = ref<InstanceType<typeof LiveExportDialog>>()
+const caseDialog = ref<InstanceType<typeof LiveCaseDialog>>()
+const caseTimeline = ref<InstanceType<typeof LiveCaseTimeline>>()
+const autoRules = ref<InstanceType<typeof LiveAutoRules>>()
+const palette = ref<InstanceType<typeof LivePalette>>()
 const tagNote = ref<{ text: string; id: number | null } | null>(null)
 let lensTimer = 0
 const ruleDialog = ref<InstanceType<typeof LiveRuleDialog>>()
@@ -238,9 +251,14 @@ function tagOpen() {
   if (id) tagDialog.value?.show({ label: 'this message', selection: { ids: [id] } })
 }
 let tagNoteTimer = 0
-async function tagged(b: Batch) {
+async function tagged(b: Batch | CaseBatch) {
   const n = fmtCount(b.changed)
-  const what = b.kind === 'tag.add' ? `Tagged ${n} ${b.changed === 1 ? 'message' : 'messages'} “${b.tag}”.` : `Took “${b.tag}” off ${n} ${b.changed === 1 ? 'message' : 'messages'}.`
+  const msgs = b.changed === 1 ? 'message' : 'messages'
+  const what =
+    b.kind === 'tag.add' ? `Tagged ${n} ${msgs} “${b.tag}”.`
+    : b.kind === 'tag.remove' ? `Took “${b.tag}” off ${n} ${msgs}.`
+    : b.kind === 'case.add' ? `Put ${n} ${msgs} in the case “${b.case}”.`
+    : `Took ${n} ${msgs} out of the case “${b.case}”.`
   tagNote.value = { text: b.drift ? `${what} ${fmtCount(Math.abs(b.drift))} ${b.drift > 0 ? 'more' : 'fewer'} matched than the preview said.` : what, id: b.id }
   window.clearTimeout(tagNoteTimer)
   tagNoteTimer = window.setTimeout(() => (tagNote.value = null), 30_000) // the undo stays possible for 24 hours in the API; the offer is for the next half minute
@@ -261,6 +279,53 @@ async function tagsChanged() {
 /** A note was written or taken away: the rows of the results show a note mark, so they are read again. */
 async function noteChanged() {
   if (searchActive.value) await search.run(search.query.value)
+}
+function caseResults() {
+  const n = search.total.value
+  caseDialog.value?.show({ label: `the ${fmtCount(n)} ${n === 1 ? 'message' : 'messages'} that match this search`, selection: { query: search.query.value } })
+}
+function caseOpen() {
+  const id = readerContentId.value
+  if (id) caseDialog.value?.show({ label: 'this message', selection: { ids: [id] } })
+}
+function openCase(c: Case) {
+  return facet(() => search.run(caseQuery(c.name)))
+}
+/** A case or a rule changed: the lists and the results show it as it is now. */
+async function organizeChanged() {
+  void caseState.load()
+  void tagState.load()
+  if (searchActive.value) await search.run(search.query.value)
+}
+function exportQuery(query: string, count: number) {
+  exportDialog.value?.show({ label: `the ${fmtCount(count)} ${count === 1 ? 'message' : 'messages'} of this case`, selection: { query } })
+}
+/** What the palette's commands do: the same as the buttons they stand for. */
+function paletteCommand(id: string) {
+  const has = searchActive.value && !ignoredView.value && search.hits.value.length > 0
+  switch (id) {
+    case 'tag':
+      if (has) tagResults()
+      break
+    case 'case':
+      if (has) caseResults()
+      break
+    case 'export':
+      if (has) exportResults()
+      break
+    case 'rule':
+      autoRules.value?.show(search.query.value)
+      break
+    case 'rules':
+      autoRules.value?.show()
+      break
+    case 'tags':
+      tagManager.value?.show()
+      break
+    case 'lens':
+      if (searchActive.value && search.query.value) lensDialog.value?.show(search.query.value)
+      break
+  }
 }
 function openTag(t: Tag) {
   return facet(() => search.run(tagQuery(t.name)))
@@ -383,6 +448,11 @@ function inField(e: KeyboardEvent): boolean {
 }
 
 function onKey(e: KeyboardEvent) {
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
+    e.preventDefault()
+    palette.value?.show()
+    return
+  }
   if (e.metaKey || e.ctrlKey || e.altKey || inField(e)) return
   switch (e.key) {
     case 'j':
@@ -398,6 +468,9 @@ function onKey(e: KeyboardEvent) {
       break
     case 'l':
       tagOpen()
+      break
+    case 'c':
+      caseOpen()
       break
     case 'Enter':
     case 'o':
@@ -432,6 +505,7 @@ onMounted(async () => {
   void ig.loadRules()
   void lensState.load()
   void tagState.load()
+  void caseState.load()
   void exportState.load()
   void lensState.loadTemplates()
   // Counts change as mail arrives: they are read again now and then. (Live updates come with the watcher.)
@@ -522,6 +596,7 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
             @add-template="addTemplate"
           />
           <LiveTagList :tags="tagState.tags.value" :query="search.query.value" @open="openTag" @manage="tagManager?.show()" />
+          <LiveCaseList :cases="caseState.cases.value" :query="search.query.value" @open="openCase" @timeline="(c: Case) => caseTimeline?.show(c)" @manage="autoRules?.show()" />
           <LiveExportList :exports="exportState.exports.value" @remove="removeExport" />
           <div class="sidemain">
             <LiveFacetRail
@@ -555,6 +630,7 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
               @add-template="addTemplate"
             />
             <LiveTagList :tags="tagState.tags.value" :query="search.query.value" @open="openTag" @manage="tagManager?.show()" />
+            <LiveCaseList :cases="caseState.cases.value" :query="search.query.value" @open="openCase" @timeline="(c: Case) => caseTimeline?.show(c)" @manage="autoRules?.show()" />
             <LiveExportList :exports="exportState.exports.value" @remove="removeExport" />
             <div class="sidemain">
               <LiveFacetRail
@@ -591,6 +667,7 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
               Save as a lens
             </button>
             <button v-if="searchActive && !ignoredView && search.hits.value.length > 0" type="button" class="link-btn" @click="tagResults">Tag these…</button>
+            <button v-if="searchActive && !ignoredView && search.hits.value.length > 0" type="button" class="link-btn" @click="caseResults">Add to a case…</button>
             <button v-if="searchActive && !ignoredView && search.hits.value.length > 0" type="button" class="link-btn" @click="exportResults">Export these…</button>
             <button
               v-if="searchActive && !ignoredView && search.hits.value.length > 0"
@@ -676,6 +753,10 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
         <LiveTagDialog ref="tagDialog" :tags="tagState" @applied="tagged" />
         <LiveTagManager ref="tagManager" :tags="tagState" @changed="tagsChanged" />
         <LiveExportDialog ref="exportDialog" :exports="exportState" @started="exportStarted" />
+        <LiveCaseDialog ref="caseDialog" :cases="caseState" @applied="tagged" />
+        <LiveCaseTimeline ref="caseTimeline" :cases="caseState" @search="(q: string) => facet(() => search.run(q))" @export="exportQuery" @changed="organizeChanged" />
+        <LiveAutoRules ref="autoRules" :rules="ruleState" :tags="tagState.tags.value" :cases="caseState.cases.value" @changed="organizeChanged" />
+        <LivePalette ref="palette" :tags="tagState.tags.value.map((t) => t.name)" :cases="caseState.cases.value.map((c) => c.name)" :screen-query="searchActive ? search.query.value : ''" @command="paletteCommand" @applied="organizeChanged" />
 
         <section v-if="!smAndDown" class="readerpane" aria-label="Reader">
           <LiveReader :message="mail.message.value" :loading="mail.loadingMessage.value" :error="mail.messageError.value" :image-error="mail.imageError.value" :show-back="false" :hidden="readerHidden" :hidden-by="readerHiddenBy" :ignore-error="ig.error.value" :read="readerRead" :thread-id="readerThread" :can-tag="!!readerContentId" :tags="readerTags" @tag="tagOpen" @show-thread="showThread" @toggle-read="toggleReadOpen" @ignore="ignoreOpen" @restore="showOpen" @load-images="mail.loadImages()" @trust-sender="(a) => mail.setSenderTrusted(a, true)" @forget-sender="(a) => mail.setSenderTrusted(a, false)">
