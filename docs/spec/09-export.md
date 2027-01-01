@@ -6,14 +6,16 @@
 |---|---|---|
 | **EML** (RFC 5322) | message | Byte-exact raw from IMAP (`BODY.PEEK[]`), never re-serialized |
 | **MBOX** (mboxrd) | selection, search, lens, case (no whole-mailbox export, G-32) | `From ` line escaping per mboxrd, with a `.mbox` + `.json` manifest option. Streamed, so the server never holds it in memory |
-| **Maildir zip** | selection, search, lens, case (G-32) | Keeps the folder structure and flags in the filename info (`:2,FS`) |
-| **PDF** | message, thread, selection, case, report | See §2 |
+| **Maildir zip** | selection, search, lens, case (G-32) | One directory per folder, each with `cur/`, `new/` and `tmp/`; flags in the filename info (`:2,FS`); unread, unflagged mail in `new/` (EXP-7) |
+| **PDF** | message, selection (a bundle), later thread, case, report | A text rendering, see §2 and EXP-9 |
 | **ZIP of EML** | selection | `YYYY-MM-DD_from_subject.eml` naming, collision-safe |
-| **Attachments zip** | selection, attachment shelf | Deduped by hash, with an optional folder per message |
+| **Attachments zip** | selection, attachment shelf | Deduped by hash, with an optional folder per message; `_index.csv` lists every attachment, files over 20 MB and inline pictures are left out (EXP-8) |
 | **CSV / XLSX / JSON** | metadata of a selection | Configurable columns: date, from, to, subject, mailbox, tags, categories, entities, size, message-id, link |
 | **HTML archive** (creative) | case | A static, offline-browsable mini-site: index, threads, attachments, search via a bundled JSON index |
 
 ## 2. PDF rendering
+
+> **Built in P3 (EXP-9):** a pure-Go text rendering (cover, contents with links, bookmarks, page numbers, attachments listed with SHA-256), at most 500 messages. The production image has no Chromium, so the pipeline below (chromedp, HTML, images, redaction, PDF/A, watermark, thread and compact layouts) is not built; it is what would come back if a renderer can run beside the app.
 
 - **Pipeline:** sanitized HTML (04 §5) goes into a print template (Go `html/template`) with a header block (From/To/Cc/Date/Subject, optional Message-ID and auth results), inline `cid:` images resolved and embedded as data URIs, remote images **excluded by default** (or included via the proxy if the user loaded them), and attachments either listed or **appended** (PDF attachments merged, images rendered, others listed with hash).
 - **Engine:** chromedp → headless Chromium `Page.printToPDF` with JavaScript disabled, the network blocked (request interception allows only `data:`), a 30 s per document timeout, a fresh browser context per job, and a memory cap. Gotenberg is the alternative backend (`export.pdf.engine: gotenberg`).
