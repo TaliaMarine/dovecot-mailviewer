@@ -46,6 +46,10 @@ type Deps struct {
 	Notes api.NoteService
 	// Read is the app's own read state. Nil leaves the endpoints out.
 	Read api.ReadService
+	// Correspondents are the people and organisations in the mail, and the VIP marks. Nil leaves the endpoints out.
+	Correspondents api.CorrespondentService
+	// Shelf lists every attachment, deduplicated by hash. Nil leaves the endpoints out.
+	Shelf api.ShelfService
 	// Limiter throttles requests per client address. Nil disables it.
 	Limiter *Limiter
 	// AuthLimiter is the stricter limit on the sign-in endpoints. Nil disables it.
@@ -82,7 +86,7 @@ func NewHandler(d Deps) http.Handler {
 	})
 	mux.Handle("GET /metrics", promhttp.HandlerFor(d.Telemetry.Registry, promhttp.HandlerOpts{}))
 
-	api.New(mux, d.Build, api.Options{Auth: d.Auth, Mail: d.Mail, Sync: d.Sync, Search: d.Search, Ignore: d.Ignore, Lenses: d.Lenses, Tags: d.Tags, Exports: d.Exports, Notes: d.Notes, Read: d.Read, Log: d.Log})
+	api.New(mux, d.Build, api.Options{Auth: d.Auth, Mail: d.Mail, Sync: d.Sync, Search: d.Search, Ignore: d.Ignore, Lenses: d.Lenses, Tags: d.Tags, Exports: d.Exports, Notes: d.Notes, Read: d.Read, Correspondents: d.Correspondents, Shelf: d.Shelf, Log: d.Log})
 	if d.Auth != nil {
 		var wrap func(http.Handler) http.Handler
 		if d.AuthLimiter != nil {

@@ -221,6 +221,8 @@ func serve() error {
 	var exportSvc api.ExportService
 	var noteSvc api.NoteService
 	var readSvc api.ReadService
+	var correspondentSvc api.CorrespondentService
+	var shelfSvc api.ShelfService
 	if cfg.HasRole(config.RoleAPI) || cfg.HasRole(config.RoleWorker) {
 		if cfg.IMAPAddr == "" {
 			return errors.New("FRK_IMAP_ADDR is not set: the app needs the Dovecot IMAPS address, for example mail.example:993")
@@ -309,8 +311,9 @@ func serve() error {
 		syncControl = syncer.Control{Syncer: sy, Client: jobClient}
 	}
 	if authSvc != nil {
-		ss := &search.Service{Users: users}
+		ss := &search.Service{Users: users, Accounts: accountAddresses(pool)}
 		searchSvc, ignoreSvc, lensSvc, readSvc, tagSvc, noteSvc = ss, ss, ss, ss, ss, ss
+		correspondentSvc, shelfSvc = ss, ss
 	}
 
 	var web *webui.Handler
@@ -341,6 +344,8 @@ func serve() error {
 			Exports:        exportSvc,
 			Notes:          noteSvc,
 			Read:           readSvc,
+			Correspondents: correspondentSvc,
+			Shelf:          shelfSvc,
 			Limiter:        httpx.NewLimiter(cfg.RateLimitRPS, cfg.RateLimitBurst),
 			AuthLimiter:    authLimiter, // sign-in is rare: a script hammering it is not a person
 			TrustedProxies: proxies,

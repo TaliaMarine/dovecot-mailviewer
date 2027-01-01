@@ -24,6 +24,7 @@ type Attachment struct {
 	Mime      string
 	SizeBytes int64
 	TextNote  *string
+	Sha256    []byte
 }
 
 type BulkBatch struct {
@@ -80,6 +81,7 @@ type Content struct {
 	AttachmentsRead bool
 	TsvNl           interface{}
 	TsvFr           interface{}
+	HasQuestion     pgtype.Bool
 }
 
 type ContentTag struct {
@@ -196,4 +198,9 @@ type Thread struct {
 	FirstAt      time.Time
 	LastAt       time.Time
 	MessageCount int32
+}
+
+type Vip struct {
+	Address   string
+	CreatedAt time.Time
 }
