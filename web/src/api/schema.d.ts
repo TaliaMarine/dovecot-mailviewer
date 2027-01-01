@@ -4,6 +4,46 @@
  */
 
 export interface paths {
+    "/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The attachment shelf: files of the selected messages, deduplicated by their hash
+         * @description Selects messages with the search language, through the same planner as a search (ignored mail never shows), and lists their attachments. The same file sent several times is one item with how many messages and conversations carried it. To download a file, use the latest message's GET /messages/{message_id}/attachments/{attachment_index}.
+         */
+        get: operations["list-attachments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/attachments/{sha}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every message that carried a file
+         * @description Newest first. Ignored mail is left out, as everywhere.
+         */
+        get: operations["list-attachment-messages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/bulk": {
         parameters: {
             query?: never;
@@ -182,6 +222,67 @@ export interface paths {
          * @description The mailbox on the server is not touched.
          */
         delete: operations["disconnect-mailbox"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/correspondents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The people you wrote to or heard from
+         * @description Derived from the mail that is shown (ignored mail does not count), merged by address. A message from you counts for each person it was sent to; people on the To or Cc line of mail that others wrote are not counted. Your own addresses are the one you signed in with and every address that wrote in the Sent folder.
+         */
+        get: operations["list-correspondents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/correspondents/{address}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The card of one person
+         * @description Names seen, first and last contact, monthly volume both ways, shared files, median reply times, and other addresses used under the same name.
+         */
+        get: operations["get-correspondent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/correspondents/{address}/vip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mark an address as a VIP
+         * @description The mark is the person's own and is never written to the mail server. It makes is:vip match what the address sent. Marking twice changes nothing.
+         */
+        put: operations["set-vip"];
+        post?: never;
+        /** Take the VIP mark off an address */
+        delete: operations["clear-vip"];
         options?: never;
         head?: never;
         patch?: never;
@@ -620,6 +721,26 @@ export interface paths {
          * @description Public. Used by the SPA to check connectivity and show the version.
          */
         get: operations["get-meta"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/organisations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * People grouped by the domain of their address
+         * @description The same counts as the people list, added up for each domain.
+         */
+        get: operations["list-organisations"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1265,6 +1386,116 @@ export interface components {
             /** Format: date-time */
             verified_at?: string;
         };
+        Correspondent: {
+            /** @description Lower case. People are merged by address. */
+            address: string;
+            /** @description The organisation: what follows the @. */
+            domain: string;
+            /** Format: date-time */
+            first_at: string;
+            /** @description The search that lists what they wrote: from:address. */
+            from_search: string;
+            /** Format: date-time */
+            last_at: string;
+            /** @description A name used with the address. */
+            name?: string;
+            /**
+             * Format: int64
+             * @description Messages from them.
+             */
+            received: number;
+            /**
+             * Format: int64
+             * @description Messages from you to them, in To or Cc.
+             */
+            sent: number;
+            /** @description The search that lists what you wrote to them: to:address. */
+            to_search: string;
+            vip: boolean;
+        };
+        CorrespondentCard: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/CorrespondentCard.json
+             */
+            readonly $schema?: string;
+            address: string;
+            /** @description Other addresses that wrote under one of those names. Likely the same person; this app does not merge them. */
+            aliases: string[];
+            domain: string;
+            /** Format: date-time */
+            first_at: string;
+            from_search: string;
+            /** Format: date-time */
+            last_at: string;
+            /** @description The last 60 months that have mail, oldest first. */
+            monthly: components["schemas"]["CorrespondentMonth"][];
+            /**
+             * Format: double
+             * @description The median time you take to answer them, in seconds. Replies after 90 days are not counted.
+             */
+            my_reply_secs?: number;
+            /** @description The names seen with the address, the most used first. */
+            names: components["schemas"]["CorrespondentName"][];
+            /** Format: int64 */
+            received: number;
+            /** Format: int64 */
+            sent: number;
+            /**
+             * Format: int64
+             * @description Attachments in the mail between the two of you, counting a file each time it was sent.
+             */
+            shared_attachments: number;
+            /**
+             * Format: int64
+             * @description Different files (by SHA-256) that travelled between the two of you.
+             */
+            shared_files: number;
+            /**
+             * Format: double
+             * @description The median time they take to answer you, in seconds.
+             */
+            their_reply_secs?: number;
+            /**
+             * Format: int64
+             * @description Conversations the two of you share.
+             */
+            threads: number;
+            to_search: string;
+            vip: boolean;
+        };
+        CorrespondentMonth: {
+            /**
+             * @description yyyy-mm, in UTC.
+             * @example 2025-03
+             */
+            month: string;
+            /** Format: int64 */
+            received: number;
+            /** Format: int64 */
+            sent: number;
+        };
+        CorrespondentName: {
+            /** Format: int64 */
+            count: number;
+            name: string;
+        };
+        CorrespondentsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/CorrespondentsOutputBody.json
+             */
+            readonly $schema?: string;
+            correspondents: components["schemas"]["Correspondent"][];
+            next_cursor?: string;
+            /**
+             * Format: int64
+             * @description People that match, in all pages.
+             */
+            total: number;
+        };
         CreateRuleInputBody: {
             /**
              * Format: uri
@@ -1442,6 +1673,13 @@ export interface components {
              * @description Messages that match the whole query.
              */
             total: number;
+        };
+        FacetsStruct: {
+            exts: components["schemas"]["ShelfFacet"][];
+            kinds: components["schemas"]["ShelfFacet"][];
+            senders: components["schemas"]["ShelfFacet"][];
+            sizes: components["schemas"]["ShelfFacet"][];
+            years: components["schemas"]["ShelfFacet"][];
         };
         Features: {
             /** @description Local AI is configured and reachable. */
@@ -1709,6 +1947,38 @@ export interface components {
             /** @description The note. It stays in the app: nothing is written to the mail server. */
             text: string;
         };
+        Organisation: {
+            domain: string;
+            /** Format: date-time */
+            first_at: string;
+            /** @description The search that lists everything they wrote: from:@domain. */
+            from_search: string;
+            /** Format: date-time */
+            last_at: string;
+            /** Format: int64 */
+            people: number;
+            /** Format: int64 */
+            received: number;
+            /** Format: int64 */
+            sent: number;
+            /**
+             * Format: int64
+             * @description How many of the people are VIPs.
+             */
+            vips: number;
+        };
+        OrganisationsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/OrganisationsOutputBody.json
+             */
+            readonly $schema?: string;
+            next_cursor?: string;
+            organisations: components["schemas"]["Organisation"][];
+            /** Format: int64 */
+            total: number;
+        };
         ParseOutputBody: {
             /**
              * Format: uri
@@ -1917,6 +2187,102 @@ export interface components {
             readonly $schema?: string;
             items: string[];
         };
+        ShelfFacet: {
+            /** Format: int64 */
+            count: number;
+            key: string;
+        };
+        ShelfItem: {
+            /**
+             * Format: int64
+             * @description Messages that carried it.
+             */
+            copies: number;
+            /** @description The extension, lower case, without the dot. */
+            ext?: string;
+            /** @description The name on the newest copy. */
+            filename: string;
+            /** Format: date-time */
+            first_at: string;
+            /** @enum {string} */
+            kind: "image" | "pdf" | "document" | "spreadsheet" | "presentation" | "archive" | "media" | "other";
+            /** Format: date-time */
+            last_at: string;
+            /** @description The newest message that carried it: jump to it, or download the file from it. */
+            latest: components["schemas"]["ShelfMessage"];
+            mime: string;
+            /** @description Up to five other names the same file was sent under. */
+            other_names: string[];
+            /** @description A picture that is safe to show in an <img>: PNG, JPEG, GIF or WebP. SVG is never shown, and PDFs are opened, not drawn. */
+            previewable: boolean;
+            /** @description The SHA-256 of the file's bytes, in hex. It names the file. */
+            sha256: string;
+            /** Format: int64 */
+            size_bytes: number;
+            /**
+             * Format: int64
+             * @description Conversations those messages are in.
+             */
+            threads: number;
+        };
+        ShelfMessage: {
+            /**
+             * Format: int64
+             * @description The attachment's number in the message: GET /messages/{message_id}/attachments/{attachment_index} downloads it.
+             */
+            attachment_index: number;
+            /** @description What this message called the file. */
+            filename: string;
+            from: components["schemas"]["SearchPerson"];
+            /**
+             * Format: int64
+             * @description The message in the index.
+             */
+            id: number;
+            mailbox?: string;
+            /** @description The id that GET /messages/{id} takes, to open the message. Absent when no copy is left on the server. */
+            message_id?: string;
+            /** Format: date-time */
+            received_at: string;
+            subject: string;
+            /**
+             * Format: int64
+             * @description Search for thread:<id> to list the conversation.
+             */
+            thread_id?: number;
+        };
+        ShelfMessagesOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/ShelfMessagesOutputBody.json
+             */
+            readonly $schema?: string;
+            messages: components["schemas"]["ShelfMessage"][];
+            next_cursor?: string;
+        };
+        ShelfOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/ShelfOutputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Each facet counts files as if its own filter were off. */
+            facets: components["schemas"]["FacetsStruct"];
+            items: components["schemas"]["ShelfItem"][];
+            next_cursor?: string;
+            /**
+             * Format: int64
+             * @description Messages whose attachments are not read yet: their files are not on the shelf until they are.
+             */
+            pending: number;
+            /**
+             * Format: int64
+             * @description Files (each counted once) that match, in all pages.
+             */
+            total: number;
+        };
         SnippetPart: {
             /** @description One of the words searched for. */
             match?: boolean;
@@ -2060,6 +2426,83 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "list-attachments": {
+        parameters: {
+            query?: {
+                /** @description Which messages, in the search language. ext:pdf, mime:image/*, att:>3, has:pdf and filename: also choose which files are listed. Empty is all shown mail. */
+                q?: string;
+                kind?: "image" | "pdf" | "document" | "spreadsheet" | "presentation" | "archive" | "media" | "other";
+                ext?: string;
+                /** @description tiny is under 100 KB, small under 1 MB, medium under 10 MB, large more. */
+                size?: "tiny" | "small" | "medium" | "large";
+                sender?: string;
+                year?: number;
+                /** @description Part of the file name. */
+                name?: string;
+                sort?: "recent" | "size" | "copies";
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShelfOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-attachment-messages": {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                sha: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShelfMessagesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-bulk": {
         parameters: {
             query?: {
@@ -2546,6 +2989,158 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-correspondents": {
+        parameters: {
+            query?: {
+                /** @description Which mail counts, in the search language. Empty is all shown mail. */
+                q?: string;
+                /** @description Part of a name or an address. */
+                search?: string;
+                /** @description Only people at this domain. */
+                org?: string;
+                /** @description Only VIPs. */
+                vip?: boolean;
+                sort?: "volume" | "recent" | "name";
+                limit?: number;
+                /** @description The next_cursor of the page before. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorrespondentsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-correspondent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description An address, in any case of letters. */
+                address: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorrespondentCard"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "set-vip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description An address, in any case of letters. */
+                address: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "clear-vip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description An address, in any case of letters. */
+                address: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -3769,6 +4364,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MetaOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-organisations": {
+        parameters: {
+            query?: {
+                q?: string;
+                /** @description Part of a name or an address of a person at the organisation. */
+                search?: string;
+                /** @description Only organisations of VIPs, counting those people only. */
+                vip?: boolean;
+                sort?: "volume" | "recent" | "name";
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganisationsOutputBody"];
                 };
             };
             /** @description Error */

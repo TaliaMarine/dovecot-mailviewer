@@ -69,6 +69,9 @@ type Service struct {
 	// by the length, and the flags add (PostgreSQL's documentation lists them). With 0, a long document that says a word often
 	// outranks a short mail about it.
 	RankNorm int
+	// Accounts gives the addresses the person signs in with (their e-mail address and their IMAP login), which count as their
+	// own for the follow-up radar and the correspondents. Nil knows none: the addresses that wrote in the Sent folder still count.
+	Accounts func(ctx context.Context, userID int64) []string
 }
 
 // Search runs a query for one user: the best matches first, then the newest. Messages that have no copy left on the

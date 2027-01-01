@@ -144,6 +144,8 @@ type attRow struct {
 	Mime     string  `json:"mime"`
 	Size     int64   `json:"size_bytes"`
 	Note     *string `json:"text_note"`
+	// SHA256 is the hash of the attachment's bytes in hex, for the attachment shelf (06 §7). Empty when it could not be computed.
+	SHA256 string `json:"sha256"`
 }
 
 // readText turns the raw source of a message into its row. A message that cannot be read at all keeps its place in
@@ -179,7 +181,7 @@ func readAttachments(ctx context.Context, ex *extract.Extractor, raw []byte) ([]
 		if a.Inline || len(rows) >= maxStoredAttachments {
 			continue
 		}
-		r := attRow{Idx: a.Index, Filename: a.Filename, Mime: a.ContentType, Size: a.Size}
+		r := attRow{Idx: a.Index, Filename: a.Filename, Mime: a.ContentType, Size: a.Size, SHA256: hex.EncodeToString(a.SHA256)}
 		names = append(names, a.Filename)
 		switch {
 		case a.TooLarge:
@@ -259,10 +261,10 @@ returning c.id`, j)
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
-insert into attachments (content_id, idx, filename, mime, size_bytes, text_note)
-select x.id, a.idx, a.filename, a.mime, a.size_bytes, a.text_note
+insert into attachments (content_id, idx, filename, mime, size_bytes, text_note, sha256)
+select x.id, a.idx, a.filename, a.mime, a.size_bytes, a.text_note, decode(nullif(a.sha256, ''), 'hex')
 from jsonb_to_recordset($1::jsonb) as x(id bigint, attachments jsonb)
-cross join lateral jsonb_to_recordset(x.attachments) as a(idx int, filename text, mime text, size_bytes bigint, text_note text)
+cross join lateral jsonb_to_recordset(x.attachments) as a(idx int, filename text, mime text, size_bytes bigint, text_note text, sha256 text)
 where x.id = any($2::bigint[])`, j, updated); err != nil {
 		return err
 	}

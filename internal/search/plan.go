@@ -364,6 +364,8 @@ type compiler struct {
 type scope struct {
 	rules  []Rule
 	lenses map[string]query.Node
+	// self reads the addresses that are the person's own, for the follow-up radar (06 §6). Nil where they are not known.
+	self func() ([]string, error)
 }
 
 func (c *compiler) arg(v any) string {
@@ -473,6 +475,11 @@ func (c *compiler) field(n *query.Field) (string, error) {
 			return "", &query.Error{At: n.At, Msg: "case: write the name of a case"}
 		}
 		return fmt.Sprintf("exists (select 1 from case_items ci join cases k on k.id = ci.case_id where ci.content_id = c.id and lower(k.name) = lower(%s))", c.arg(name)), nil
+	case "ext", "mime", "att":
+		return c.shelfField(n)
+	case "awaiting", "unanswered":
+		cond, _, err := c.radar(n)
+		return cond, err
 	case "note":
 		return fmt.Sprintf("exists (select 1 from notes nt where nt.content_id = c.id and nt.body ilike %s)", c.arg("%"+escapeLike(n.Value)+"%")), nil
 	case "thread":
@@ -559,6 +566,12 @@ func (c *compiler) is(n *query.Field) (string, error) {
 		return "exists (select 1 from read_state rs where rs.content_id = c.id)", nil
 	case "unread":
 		return "not exists (select 1 from read_state rs where rs.content_id = c.id)", nil
+	}
+	if v == "vip" {
+		return vipCond, nil
+	}
+	if cond, ok, err := c.radar(n); ok {
+		return cond, err
 	}
 	flag := map[string]string{"flagged": `\Flagged`, "answered": `\Answered`, "draft": `\Draft`}[v]
 	if flag == "" {

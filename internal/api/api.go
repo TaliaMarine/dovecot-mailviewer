@@ -59,7 +59,11 @@ type Options struct {
 	Notes NoteService
 	// Read is the app's own read state. Nil leaves the endpoints out.
 	Read ReadService
-	Log  *slog.Logger
+	// Correspondents are the people and organisations in the mail, and the VIP marks. Nil leaves the endpoints out.
+	Correspondents CorrespondentService
+	// Shelf lists every attachment, deduplicated by hash. Nil leaves the endpoints out.
+	Shelf ShelfService
+	Log   *slog.Logger
 	// MailDocOnly registers the mailbox operations without a service, only so they appear in the document.
 	MailDocOnly bool
 }
@@ -185,6 +189,12 @@ func New(mux *http.ServeMux, b Build, opt Options) huma.API {
 	}
 	if opt.Read != nil || opt.MailDocOnly {
 		registerRead(api, opt.Read, log)
+	}
+	if opt.Correspondents != nil || opt.MailDocOnly {
+		registerCorrespondents(api, opt.Correspondents, log)
+	}
+	if opt.Shelf != nil || opt.MailDocOnly {
+		registerShelf(api, opt.Shelf, log)
 	}
 
 	return api

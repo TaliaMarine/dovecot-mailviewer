@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"crypto/sha256"
 	"errors"
 	"io"
 	"regexp"
@@ -25,6 +26,9 @@ type AttachmentData struct {
 	Data []byte
 	// TooLarge says the attachment was over the limit, so its Data is not here.
 	TooLarge bool
+	// SHA256 is the hash of the attachment's decoded bytes, for every attachment that was read to its end (the bytes
+	// themselves are never kept unless they were wanted). Nil for a part that was longer than the parser reads.
+	SHA256 []byte
 }
 
 // MaxAttachments is how many attachments of one message are looked at, the same cap Parse has.
@@ -78,18 +82,23 @@ func Attachments(raw []byte, maxBytes int64, wanted func(filename, contentType s
 			name = defaultName(info.ctype, index)
 		}
 		a := AttachmentData{Index: index, Filename: SafeFilename(name), ContentType: info.ctype, cid: strings.ToLower(info.cid)}
+		h := sha256.New()
 		if wanted != nil && wanted(a.Filename, a.ContentType) {
 			b, _ := io.ReadAll(io.LimitReader(p.Body, maxBytes+1))
+			h.Write(b)
 			a.Size = int64(len(b))
 			if a.Size > maxBytes {
 				a.TooLarge = true
-				rest, _ := io.Copy(io.Discard, io.LimitReader(p.Body, maxPartBytes))
+				rest, _ := io.Copy(h, io.LimitReader(p.Body, maxPartBytes))
 				a.Size += rest
 			} else {
 				a.Data = b
 			}
 		} else {
-			a.Size, _ = io.Copy(io.Discard, io.LimitReader(p.Body, maxPartBytes))
+			a.Size, _ = io.Copy(h, io.LimitReader(p.Body, maxPartBytes))
+		}
+		if a.Size < maxPartBytes { // a part cut at the limit has no honest hash
+			a.SHA256 = h.Sum(nil)
 		}
 		out = append(out, a)
 		index++
