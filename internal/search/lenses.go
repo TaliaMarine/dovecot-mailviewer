@@ -56,11 +56,11 @@ type LensTemplate struct {
 // Receipts, Security alerts and Newsletters I never open; those need reply tracking, VIPs and bundles, which do not
 // exist yet, so they are not offered. A test compiles every template here, so none can be offered that does not work.
 func Templates() []LensTemplate {
-	return []LensTemplate{
+	return append([]LensTemplate{
 		{Name: "Attachments this month", Query: "has:attachment newer:30d"},
 		{Name: "Large mail", Query: "size:>5MB"},
 		{Name: "Flagged", Query: "is:flagged"},
-	}
+	}, radarTemplates()...)
 }
 
 // lensRoots reads the lenses a query may refer to, by lower-case name. A lens that no longer parses is left out: the
@@ -93,7 +93,7 @@ func (s *Service) scope(ctx context.Context, userID int64) (scope, error) {
 	if err != nil {
 		return scope{}, err
 	}
-	return scope{rules: rules, lenses: lenses}, nil
+	return scope{rules: rules, lenses: lenses, self: s.selfOf(ctx, userID)}, nil
 }
 
 // lens writes another lens into this query (nested lenses, 05 §6). A lens that refers back to itself, directly or through
