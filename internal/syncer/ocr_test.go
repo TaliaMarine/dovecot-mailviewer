@@ -268,3 +268,31 @@ func TestOCRReadsSeveralMessagesAtOnce(t *testing.T) {
 		t.Fatalf("four one-second readers took %s: they ran one after the other", took)
 	}
 }
+
+// Reading a message again (as migration 00017 asks, to hash its attachments) keeps what OCR already read: the text is still found,
+// the attachment gets its hash, and OCR has nothing to do. Without this, every scan of an archive goes through OCR again.
+func TestReadingAgainKeepsWhatOCRRead(t *testing.T) {
+	f := ocrFixture(t)
+	f.addWithAttachments("k1@example.test", "Scan to keep", "see the picture", att{"scan0099.png", "image/png", pictureOf(t, "Invoice 5512 total 990.00 EUR")})
+	f.sync("INBOX")
+	if done, err := f.sy.OCR(context.Background(), f.uid); err != nil || done != 1 {
+		t.Fatalf("OCR read %d, %v", done, err)
+	}
+	// What 00017 does: the message is to be read again, and its attachment has no hash yet.
+	if _, err := f.pool.Exec(context.Background(), `update attachments set sha256 = null; update contents set attachments_read = false where has_attachments`); err != nil {
+		t.Fatal(err)
+	}
+	f.sync("INBOX")
+	if n := f.count(`select count(*) from attachments where sha256 is not null`); n != 1 {
+		t.Fatalf("the attachment is hashed when read again: %d", n)
+	}
+	if n := f.note("scan0099.png"); n != "" {
+		t.Fatalf("the attachment keeps what OCR made of it, not wait again: %q", n)
+	}
+	if got := f.shown("5512"); !slices.Equal(got, []string{"Scan to keep"}) {
+		t.Fatalf("the OCR text is still found: %v", got)
+	}
+	if done, err := f.sy.OCR(context.Background(), f.uid); err != nil || done != 0 {
+		t.Fatalf("OCR has nothing to do: %d %v", done, err)
+	}
+}

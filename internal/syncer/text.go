@@ -9,6 +9,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/extract"
@@ -135,6 +136,9 @@ type textRow struct {
 	// AttachmentText is the names of the attachments and what could be read from them.
 	AttachmentText string   `json:"attachment_text"`
 	Attachments    []attRow `json:"attachments"`
+	// KeepText says the message is read again (to hash its attachments, say) and OCR has already read some of them: the text the
+	// index holds, OCR text included, is kept, and those attachments keep what OCR made of them, so OCR does not run again.
+	KeepText bool `json:"keep_text"`
 }
 
 // attRow is one attachment of a message.
@@ -223,20 +227,23 @@ func storeTexts(ctx context.Context, pool *pgxpool.Pool, rows []textRow) error {
 	if len(rows) == 0 {
 		return nil
 	}
-	j, err := json.Marshal(rows)
-	if err != nil {
-		return err
-	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // after commit this does nothing
+	if err := keepOCR(ctx, tx, rows); err != nil {
+		return err
+	}
+	j, err := json.Marshal(rows)
+	if err != nil {
+		return err
+	}
 	var updated []int64
 	res, err := tx.Query(ctx, `
 update contents c set body_text = x.body_text, snippet = x.snippet, sha256 = decode(x.sha256, 'hex'), text_note = x.text_note,
-  attachment_text = nullif(x.attachment_text, ''), attachments_read = true, state = 'text'
-from jsonb_to_recordset($1::jsonb) as x(id bigint, body_text text, snippet text, sha256 text, text_note text, attachment_text text)
+  attachment_text = case when x.keep_text then c.attachment_text else nullif(x.attachment_text, '') end, attachments_read = true, state = 'text'
+from jsonb_to_recordset($1::jsonb) as x(id bigint, body_text text, snippet text, sha256 text, text_note text, attachment_text text, keep_text boolean)
 where c.id = x.id and (c.state = 'metadata' or (c.state = 'text' and not c.attachments_read))
 returning c.id`, j)
 	if err != nil {
@@ -269,4 +276,60 @@ where x.id = any($2::bigint[])`, j, updated); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// keepOCR looks, for the messages that are read again, at what OCR already made of their attachments. An attachment that would wait
+// for OCR once more, and that OCR has read before (it has no note, or OCR's own note), keeps that result, and the message keeps the
+// text the index holds, which has the OCR text in it. Reading a message again (migrations 00011 and 00017 ask for it) must not send
+// every scan through OCR again: on a real archive that takes hours.
+func keepOCR(ctx context.Context, tx pgx.Tx, rows []textRow) error {
+	ids := make([]int64, 0, len(rows))
+	for _, r := range rows {
+		for _, a := range r.Attachments {
+			if a.Note != nil && *a.Note == extract.NoteNeedsOCR {
+				ids = append(ids, r.ID)
+				break
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	res, err := tx.Query(ctx, `select a.content_id, a.idx, a.text_note from attachments a join contents c on c.id = a.content_id
+where a.content_id = any($1::bigint[]) and c.state = 'text' and (a.text_note is null or a.text_note = any($2::text[]))`,
+		ids, []string{extract.NoteOCRNothing, extract.NoteOCRFailed})
+	if err != nil {
+		return err
+	}
+	type key struct {
+		id  int64
+		idx int
+	}
+	done := map[key]*string{}
+	for res.Next() {
+		var k key
+		var note *string
+		if err := res.Scan(&k.id, &k.idx, &note); err != nil {
+			res.Close()
+			return err
+		}
+		done[k] = note
+	}
+	res.Close()
+	if err := res.Err(); err != nil {
+		return err
+	}
+	for i := range rows {
+		for j := range rows[i].Attachments {
+			a := &rows[i].Attachments[j]
+			if a.Note == nil || *a.Note != extract.NoteNeedsOCR {
+				continue
+			}
+			if note, ok := done[key{rows[i].ID, a.Idx}]; ok {
+				a.Note = note
+				rows[i].KeepText = true
+			}
+		}
+	}
+	return nil
 }
