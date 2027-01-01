@@ -434,6 +434,9 @@ components:
             - mbox
             - csv
             - json
+            - xlsx
+            - maildir-zip
+            - attachments-zip
           type: string
         id:
           format: int64
@@ -442,6 +445,8 @@ components:
           description: Messages that could not be fetched, because the mail server no longer has them. They are not in the file.
           format: int64
           type: integer
+        options:
+          $ref: "#/components/schemas/ExportOptions"
         selection:
           $ref: "#/components/schemas/BulkSelection"
         size_bytes:
@@ -462,6 +467,7 @@ components:
         - id
         - format
         - selection
+        - options
         - state
         - total
         - done
@@ -480,13 +486,19 @@ components:
           readOnly: true
           type: string
         format:
-          description: "eml-zip: one .eml per message in a zip, byte for byte what the server holds. mbox: one mboxrd file. csv and json: the metadata only."
+          description: "eml-zip: one .eml per message in a zip, byte for byte what the server holds. mbox: one mboxrd file. maildir-zip: the messages byte for byte in Maildir folders (cur, new, tmp) in a zip, with their flags in the file names. csv, xlsx and json: the metadata only. attachments-zip: the attachments of the messages, one file for each distinct content, with an _index.csv."
           enum:
             - eml-zip
             - mbox
             - csv
             - json
+            - xlsx
+            - maildir-zip
+            - attachments-zip
           type: string
+        options:
+          $ref: "#/components/schemas/ExportOptions"
+          description: "What the format lets the person choose. Only the attachments zip has any: layout."
         selection:
           $ref: "#/components/schemas/BulkSelection"
       required:
@@ -509,6 +521,16 @@ components:
           type: array
       required:
         - exports
+      type: object
+    ExportOptions:
+      additionalProperties: false
+      properties:
+        layout:
+          description: "Attachments zip only. flat (the default): every file at the top of the zip. by-message: each file in a folder named after the first message that carried it."
+          enum:
+            - flat
+            - by-message
+          type: string
       type: object
     FacetMailbox:
       additionalProperties: false

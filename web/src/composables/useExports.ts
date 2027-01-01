@@ -6,6 +6,9 @@ import { problemOf, type Problem } from '@/api/problems'
 type Api = ReturnType<typeof createApi>
 export type Export = components['schemas']['Export']
 export type ExportFormat = Export['format']
+export type ExportOptions = components['schemas']['ExportOptions']
+/** How the attachments zip is laid out. */
+export type AttachmentLayout = NonNullable<ExportOptions['layout']>
 
 /** The formats an export can be written in, as the dialog describes them. */
 export const EXPORT_FORMATS: { id: ExportFormat; label: string; hint: string }[] = [
@@ -13,6 +16,15 @@ export const EXPORT_FORMATS: { id: ExportFormat; label: string; hint: string }[]
   { id: 'mbox', label: 'One MBOX file', hint: 'All the messages in a single file, which most mail programs can import.' },
   { id: 'csv', label: 'CSV (a spreadsheet)', hint: 'Date, sender, recipients, subject, folder, size and tags. No message text.' },
   { id: 'json', label: 'JSON', hint: 'The same details as the CSV, for programs.' },
+  { id: 'xlsx', label: 'XLSX (an Excel workbook)', hint: 'The same columns as the CSV, in a workbook for Excel, LibreOffice or Numbers. No message text.' },
+  { id: 'maildir-zip', label: 'Maildir folders in a ZIP', hint: 'Your folders, each message byte for byte with its flags in the file name (read, flagged, replied). For importing into a mail server or program that reads Maildir.' },
+  { id: 'attachments-zip', label: 'Attachments in a ZIP', hint: 'Every attachment, each distinct file once, and an _index.csv that says which messages carried it. Files over 20 MB are left out and listed.' },
+]
+
+/** The layouts of the attachments zip, as the dialog describes them. */
+export const ATTACHMENT_LAYOUTS: { id: AttachmentLayout; label: string; hint: string }[] = [
+  { id: 'flat', label: 'All files together', hint: 'Every file at the top of the zip.' },
+  { id: 'by-message', label: 'A folder for each message', hint: 'Each file goes in the folder of the first message that carried it; the index lists the others.' },
 ]
 
 export const exportDownloadUrl = (id: number): string => `/api/v1/exports/${id}/download`
@@ -56,8 +68,8 @@ export function useExports(client: Api = defaultApi, every = 1500) {
   }
 
   /** Starts an export. Resolves to it, or null with the reason in `error`. */
-  async function create(selection: components['schemas']['BulkSelection'], format: ExportFormat): Promise<Export | null> {
-    const made = await call<Export>(() => client.POST('/exports', { body: { selection, format } }))
+  async function create(selection: components['schemas']['BulkSelection'], format: ExportFormat, options?: ExportOptions): Promise<Export | null> {
+    const made = await call<Export>(() => client.POST('/exports', { body: options ? { selection, format, options } : { selection, format } }))
     if (made && made !== true) {
       await load()
       return made

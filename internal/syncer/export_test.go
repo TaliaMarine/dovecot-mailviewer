@@ -229,7 +229,7 @@ func TestAnExportHasLimitsAndAScope(t *testing.T) {
 	if _, err := e.Create(ctx, f.uid, search.Selection{Query: "nothing-matches-this"}, "csv"); !errors.Is(err, ErrExportEmpty) {
 		t.Errorf("nothing selected: %v", err)
 	}
-	if _, err := e.Create(ctx, f.uid, search.Selection{Query: "limit"}, "pdf"); !errors.Is(err, ErrExportFormat) {
+	if _, err := e.Create(ctx, f.uid, search.Selection{Query: "limit"}, "docx"); !errors.Is(err, ErrExportFormat) {
 		t.Errorf("a format that is not written: %v", err)
 	}
 	// There is no whole-mailbox export: an empty selection is refused, as it is for bulk actions.

@@ -2,7 +2,7 @@
 // Writing a selection to a file (docs/spec/09). The selection is always a search, a tag or a list of messages: there is no
 // export of the whole mailbox.
 import { ref, useId } from 'vue'
-import { EXPORT_FORMATS, type Export, type ExportFormat, type useExports } from '@/composables/useExports'
+import { ATTACHMENT_LAYOUTS, EXPORT_FORMATS, type AttachmentLayout, type Export, type ExportFormat, type useExports } from '@/composables/useExports'
 import type { Selection } from '@/composables/useTags'
 
 const props = defineProps<{ exports: ReturnType<typeof useExports> }>()
@@ -13,6 +13,7 @@ const titleId = useId()
 const label = ref('')
 const selection = ref<Selection>({})
 const format = ref<ExportFormat>('eml-zip')
+const layout = ref<AttachmentLayout>('flat')
 const busy = ref(false)
 
 /** Opens the dialog for a selection, described in words ("the 1,204 messages that match this search"). */
@@ -25,7 +26,8 @@ function show(target: { label: string; selection: Selection }) {
 
 async function start() {
   busy.value = true
-  const made = await props.exports.create(selection.value, format.value)
+  const options = format.value === 'attachments-zip' ? { layout: layout.value } : undefined
+  const made = await props.exports.create(selection.value, format.value, options)
   busy.value = false
   if (made) {
     dialog.value?.close()
@@ -46,6 +48,14 @@ defineExpose({ show })
           <input v-model="format" type="radio" name="format" :value="f.id" />
           <span class="t">{{ f.label }}</span>
           <span class="h">{{ f.hint }}</span>
+        </label>
+      </fieldset>
+      <fieldset v-if="format === 'attachments-zip'" class="layout">
+        <legend>Layout of the zip</legend>
+        <label v-for="l in ATTACHMENT_LAYOUTS" :key="l.id" class="choice">
+          <input v-model="layout" type="radio" name="layout" :value="l.id" />
+          <span class="t">{{ l.label }}</span>
+          <span class="h">{{ l.hint }}</span>
         </label>
       </fieldset>
       <p class="hint">The messages are fetched from your mail server again, so a big selection takes a while. The file is kept for three days; it appears in the sidebar when it is ready.</p>
@@ -81,6 +91,16 @@ fieldset {
   border: 0;
   display: grid;
   gap: 8px;
+}
+.layout {
+  margin-top: 12px;
+}
+.layout legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--frk-ink-muted);
 }
 .choice {
   display: grid;

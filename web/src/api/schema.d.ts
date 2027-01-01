@@ -1020,7 +1020,7 @@ export interface components {
             /** Format: date-time */
             finished_at?: string;
             /** @enum {string} */
-            format: "eml-zip" | "mbox" | "csv" | "json";
+            format: "eml-zip" | "mbox" | "csv" | "json" | "xlsx" | "maildir-zip" | "attachments-zip";
             /** Format: int64 */
             id: number;
             /**
@@ -1028,6 +1028,7 @@ export interface components {
              * @description Messages that could not be fetched, because the mail server no longer has them. They are not in the file.
              */
             missing: number;
+            options: components["schemas"]["ExportOptions"];
             selection: components["schemas"]["BulkSelection"];
             /** Format: int64 */
             size_bytes?: number;
@@ -1047,10 +1048,12 @@ export interface components {
              */
             readonly $schema?: string;
             /**
-             * @description eml-zip: one .eml per message in a zip, byte for byte what the server holds. mbox: one mboxrd file. csv and json: the metadata only.
+             * @description eml-zip: one .eml per message in a zip, byte for byte what the server holds. mbox: one mboxrd file. maildir-zip: the messages byte for byte in Maildir folders (cur, new, tmp) in a zip, with their flags in the file names. csv, xlsx and json: the metadata only. attachments-zip: the attachments of the messages, one file for each distinct content, with an _index.csv.
              * @enum {string}
              */
-            format: "eml-zip" | "mbox" | "csv" | "json";
+            format: "eml-zip" | "mbox" | "csv" | "json" | "xlsx" | "maildir-zip" | "attachments-zip";
+            /** @description What the format lets the person choose. Only the attachments zip has any: layout. */
+            options?: components["schemas"]["ExportOptions"];
             selection: components["schemas"]["BulkSelection"];
         };
         ExportListOutputBody: {
@@ -1061,6 +1064,13 @@ export interface components {
              */
             readonly $schema?: string;
             exports: components["schemas"]["Export"][];
+        };
+        ExportOptions: {
+            /**
+             * @description Attachments zip only. flat (the default): every file at the top of the zip. by-message: each file in a folder named after the first message that carried it.
+             * @enum {string}
+             */
+            layout?: "flat" | "by-message";
         };
         FacetMailbox: {
             /** Format: int64 */

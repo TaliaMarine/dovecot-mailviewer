@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApi } from '@/api/client'
-import { exportDownloadUrl, useExports } from './useExports'
+import { ATTACHMENT_LAYOUTS, EXPORT_FORMATS, exportDownloadUrl, useExports } from './useExports'
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 const item = (state: string, extra: object = {}) => ({
-  id: 3, format: 'mbox', selection: { query: 'tag:x' }, state, total: 100, done: state === 'done' ? 100 : 40, missing: 0,
+  id: 3, format: 'mbox', selection: { query: 'tag:x' }, options: {}, state, total: 100, done: state === 'done' ? 100 : 40, missing: 0,
   created_at: '2026-12-10T10:00:00Z', expires_at: '2026-12-13T10:00:00Z', ...extra,
 })
 
@@ -44,6 +44,26 @@ describe('exports', () => {
     const readsWhenDone = reads
     await vi.advanceTimersByTimeAsync(10_000)
     expect(reads).toBe(readsWhenDone) // nothing is read again once nothing is being written
+  })
+
+  it('offers every format the server writes, and the layouts of the attachments zip', () => {
+    expect(EXPORT_FORMATS.map((f) => f.id)).toEqual(['eml-zip', 'mbox', 'csv', 'json', 'xlsx', 'maildir-zip', 'attachments-zip'])
+    expect(ATTACHMENT_LAYOUTS.map((l) => l.id)).toEqual(['flat', 'by-message'])
+    expect(EXPORT_FORMATS.every((f) => f.label && f.hint)).toBe(true)
+  })
+
+  it('sends the options of a format only when it has some', async () => {
+    const sent: unknown[] = []
+    const client = createApi((async (req: Request) => {
+      if (req.method === 'POST') {
+        sent.push(await req.json())
+        return json(item('queued', { format: 'attachments-zip', options: { layout: 'by-message' } }), 202)
+      }
+      return json({ exports: [] })
+    }) as unknown as typeof fetch)
+    const x = useExports(client)
+    await x.create({ query: 'has:attachment' }, 'attachments-zip', { layout: 'by-message' })
+    expect(sent).toEqual([{ selection: { query: 'has:attachment' }, format: 'attachments-zip', options: { layout: 'by-message' } }])
   })
 
   it('keeps the server’s reason when an export cannot be started', async () => {
