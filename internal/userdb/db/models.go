@@ -127,6 +127,7 @@ type Export struct {
 	CreatedAt  time.Time
 	FinishedAt *time.Time
 	ExpiresAt  time.Time
+	Options    []byte
 }
 
 type IgnoreRule struct {
