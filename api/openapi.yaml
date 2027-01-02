@@ -1353,6 +1353,215 @@ components:
         - ai
         - mcp
       type: object
+    FileDir:
+      additionalProperties: false
+      properties:
+        files:
+          description: Distinct files (by SHA-256) in the whole subtree, for the query on screen. A file that sits in two children counts once here, so the children do not add up to their parent.
+          format: int64
+          type: integer
+        has_children:
+          description: "There are directories below this one: open it with GET /files/dirs."
+          type: boolean
+        messages:
+          description: Distinct messages that carried those files.
+          format: int64
+          type: integer
+        name:
+          description: The last part of the path, as it is shown. Directories are in natural order by name (2 before 10, not case-sensitive), and the pseudo directory "(no label)" is last.
+          type: string
+        path:
+          description: The whole path of the directory in its root, one item for each level. Send it back as repeated path parameters to open the directory.
+          items:
+            type: string
+          type: array
+        pseudo:
+          description: "Not part of the hierarchy itself: \"(no label)\", the files whose messages carry no tag."
+          type: boolean
+        query:
+          description: "The search that selects the messages of this directory's whole subtree, for bulk actions, exports and \"search in this directory\": tag:\"Clients/Acme/*\", from:@acme.be, from:jan@acme.be, in:\"Projects/Q4\", date:2025-03. It selects the messages with or without attachments: add has:attachment for those that carry files. Empty when the directory cannot be written as a search (a folder named like a keyword of the language, or a search longer than 500 characters)."
+          type: string
+        query_exact:
+          description: The query selects exactly the messages of the directory. False for the directories of the type root, whose query is as near as the search language goes to the way files are sorted into kinds, and where the query is empty.
+          type: boolean
+        title:
+          description: "A friendlier name when there is one: the sender's name for an address in the person root."
+          type: string
+      required:
+        - name
+        - path
+        - files
+        - messages
+        - has_children
+        - query
+        - query_exact
+      type: object
+    FileEntry:
+      additionalProperties: false
+      properties:
+        copies:
+          description: Messages that carried it, among the messages of this directory and this query.
+          format: int64
+          type: integer
+        ext:
+          description: The extension, lower case, without the dot.
+          type: string
+        filename:
+          description: The name on the newest message that carried it, in this directory and for this query.
+          type: string
+        first_at:
+          format: date-time
+          type: string
+        kind:
+          enum:
+            - image
+            - pdf
+            - document
+            - spreadsheet
+            - presentation
+            - archive
+            - media
+            - other
+          type: string
+        labels:
+          description: The tags on that newest message (a file has the labels of the messages that carried it).
+          items:
+            type: string
+          type: array
+        last_at:
+          format: date-time
+          type: string
+        latest:
+          $ref: "#/components/schemas/ShelfMessage"
+          description: "The newest message that carried it: open it, or download the file with GET /messages/{message_id}/attachments/{attachment_index}."
+        mime:
+          description: The type the message declared.
+          type: string
+        other_names:
+          description: Up to five other names the same file was sent under.
+          items:
+            type: string
+          type: array
+        paths:
+          description: "Where the newest message puts the file: one directory for each of its labels (or \"(no label)\"), and one in each other root. The file is in other directories too, through its other messages."
+          items:
+            $ref: "#/components/schemas/FileLocation"
+          type: array
+        preview:
+          description: "How the file can be shown in place: image (an <img> may draw it), pdf, text (shown as text, never as markup), or none. Nothing that a browser could run is ever previewed: not SVG, HTML or scripts."
+          enum:
+            - image
+            - pdf
+            - text
+            - none
+          type: string
+        sha256:
+          description: The SHA-256 of the file's bytes, in hex. It names the file.
+          type: string
+        size_bytes:
+          format: int64
+          type: integer
+        threads:
+          description: Conversations those messages are in.
+          format: int64
+          type: integer
+      required:
+        - sha256
+        - filename
+        - other_names
+        - mime
+        - kind
+        - size_bytes
+        - copies
+        - threads
+        - first_at
+        - last_at
+        - latest
+        - labels
+        - preview
+        - paths
+      type: object
+    FileLocation:
+      additionalProperties: false
+      properties:
+        path:
+          description: The directory, as GET /files/dirs and GET /files take it.
+          items:
+            type: string
+          type: array
+        root:
+          description: "One of the roots: label, person, folder, date or type."
+          type: string
+      required:
+        - root
+        - path
+      type: object
+    FilesDirsOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/FilesDirsOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        dirs:
+          description: The child directories of the path.
+          items:
+            $ref: "#/components/schemas/FileDir"
+          type: array
+        path:
+          items:
+            type: string
+          type: array
+        root:
+          type: string
+      required:
+        - root
+        - path
+        - dirs
+      type: object
+    FilesOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/FilesOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        items:
+          items:
+            $ref: "#/components/schemas/FileEntry"
+          type: array
+        next_cursor:
+          type: string
+        path:
+          items:
+            type: string
+          type: array
+        pending:
+          description: "Messages whose attachments are not read yet: their files are not listed until they are."
+          format: int64
+          type: integer
+        recursive:
+          type: boolean
+        root:
+          type: string
+        total:
+          description: Distinct files in the directory for this request, in all pages.
+          format: int64
+          type: integer
+      required:
+        - root
+        - path
+        - recursive
+        - items
+        - total
+        - pending
+      type: object
     HistogramBucket:
       additionalProperties: false
       properties:
@@ -4186,6 +4395,146 @@ paths:
       summary: Download a finished export
       tags:
         - export
+  /files:
+    get:
+      description: The files that sit directly in a directory, or in its whole subtree with recursive, one item for each distinct file (by SHA-256) however many messages carried it, newest first by default, in pages. Chosen by the same planner as a search. Each file carries the tags of its newest message, how it can be previewed, and where to open it in each root.
+      operationId: list-files
+      parameters:
+        - description: "The hierarchy: label, person, folder, date or type. See GET /files/dirs. Any other value is a 400."
+          explode: false
+          in: query
+          name: root
+          required: true
+          schema:
+            description: "The hierarchy: label, person, folder, date or type. See GET /files/dirs. Any other value is a 400."
+            examples:
+              - label
+            type: string
+        - description: The directory, one path parameter for each level. Empty is the root of the hierarchy, which holds no files directly (use recursive).
+          explode: true
+          in: query
+          name: path
+          schema:
+            description: The directory, one path parameter for each level. Empty is the root of the hierarchy, which holds no files directly (use recursive).
+            items:
+              type: string
+            maxItems: 12
+            type:
+              - array
+              - "null"
+        - description: "Include the whole subtree. Without it only the files that sit directly in the directory are listed: for a label, the files of messages tagged exactly that tag; for an address, that sender's; for a folder, that folder and not its subfolders; for a month, that month; for an extension, that extension."
+          explode: false
+          in: query
+          name: recursive
+          schema:
+            description: "Include the whole subtree. Without it only the files that sit directly in the directory are listed: for a label, the files of messages tagged exactly that tag; for an address, that sender's; for a folder, that folder and not its subfolders; for a month, that month; for an extension, that extension."
+            type: boolean
+        - description: The search the person has on screen. File terms at its top level (ext:, mime:, filename:, has:pdf) choose which files are listed, as in the shelf. Empty is all shown mail. Ignored mail is never listed.
+          explode: false
+          in: query
+          name: q
+          schema:
+            description: The search the person has on screen. File terms at its top level (ext:, mime:, filename:, has:pdf) choose which files are listed, as in the shelf. Empty is all shown mail. Ignored mail is never listed.
+            maxLength: 500
+            type: string
+        - explode: false
+          in: query
+          name: sort
+          schema:
+            default: recent
+            enum:
+              - recent
+              - size
+              - copies
+            type: string
+        - explode: false
+          in: query
+          name: limit
+          schema:
+            default: 50
+            format: int64
+            maximum: 200
+            minimum: 1
+            type: integer
+        - description: The next_cursor of the page before.
+          explode: false
+          in: query
+          name: cursor
+          schema:
+            description: The next_cursor of the page before.
+            maxLength: 200
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FilesOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: "The file browser: the files in a directory"
+      tags:
+        - files
+  /files/dirs:
+    get:
+      description: A virtual file system over the attachments of the person's mail. The same file appears in every directory its messages qualify for; nothing is copied. Counts are distinct files of the whole subtree and are scoped by the query on screen, planned like a search, so ignored mail is in no count and an access token's restrictions apply. Every directory carries the search that selects its messages (query), so selecting a directory for a bulk action or an export is selecting a query.
+      operationId: list-file-dirs
+      parameters:
+        - description: "The hierarchy to walk: label (the tags, nested by their slashes, plus the pseudo directory \"(no label)\"), person (the sender's domain, then the sender's address), folder (the mailboxes, split by each one's delimiter), date (the year, then the month the mail arrived, UTC), or type (the kind of file, then its extension). Any other value is a 400."
+          explode: false
+          in: query
+          name: root
+          required: true
+          schema:
+            description: "The hierarchy to walk: label (the tags, nested by their slashes, plus the pseudo directory \"(no label)\"), person (the sender's domain, then the sender's address), folder (the mailboxes, split by each one's delimiter), date (the year, then the month the mail arrived, UTC), or type (the kind of file, then its extension). Any other value is a 400."
+            examples:
+              - label
+            type: string
+        - description: "The directory whose children are wanted, one path parameter for each level, in order: ?path=Clients&path=Acme. Empty is the root of the hierarchy. Names are matched without regard to case. A path that is no directory has no children."
+          explode: true
+          in: query
+          name: path
+          schema:
+            description: "The directory whose children are wanted, one path parameter for each level, in order: ?path=Clients&path=Acme. Empty is the root of the hierarchy. Names are matched without regard to case. A path that is no directory has no children."
+            items:
+              type: string
+            maxItems: 12
+            type:
+              - array
+              - "null"
+        - description: The search the person has on screen, in the search language; counts are for the messages and files it selects. Empty is all shown mail. Ignored mail is never counted, and is:ignored or in:ignored is a 400.
+          explode: false
+          in: query
+          name: q
+          schema:
+            description: The search the person has on screen, in the search language; counts are for the messages and files it selects. Empty is all shown mail. Ignored mail is never counted, and is:ignored or in:ignored is a 400.
+            maxLength: 500
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FilesDirsOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: "The file browser: the child directories of a path, with how many files are in each"
+      tags:
+        - files
   /ignore/messages/{id}:
     delete:
       description: Takes the message's manual ignore away. If a rule still matches it, the restore is an exception, which the rule does not undo.
