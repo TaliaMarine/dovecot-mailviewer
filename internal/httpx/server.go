@@ -44,6 +44,11 @@ type Deps struct {
 	Cases api.CaseService
 	// Rules tag and collect new mail by a query. Nil leaves the endpoints out.
 	Rules api.AutoRuleService
+	// Tokens are the access tokens of the MCP endpoint. Nil leaves the endpoints out.
+	Tokens api.TokenService
+	// MCPURL and Features go to the API (the token form, and what the interface shows).
+	MCPURL   string
+	Features api.Features
 	// Exports write selections of messages to files. Nil leaves the endpoints out.
 	Exports api.ExportService
 	// Notes are the person's private notes on messages. Nil leaves the endpoints out.
@@ -92,7 +97,7 @@ func NewHandler(d Deps) http.Handler {
 	})
 	mux.Handle("GET /metrics", promhttp.HandlerFor(d.Telemetry.Registry, promhttp.HandlerOpts{}))
 
-	api.New(mux, d.Build, api.Options{Auth: d.Auth, Mail: d.Mail, Sync: d.Sync, Search: d.Search, Ignore: d.Ignore, Lenses: d.Lenses, Tags: d.Tags, Cases: d.Cases, Rules: d.Rules, Exports: d.Exports, Notes: d.Notes, Read: d.Read, Bundles: d.Bundles, Correspondents: d.Correspondents, Shelf: d.Shelf, Log: d.Log})
+	api.New(mux, d.Build, api.Options{Auth: d.Auth, Mail: d.Mail, Sync: d.Sync, Search: d.Search, Ignore: d.Ignore, Lenses: d.Lenses, Tags: d.Tags, Cases: d.Cases, Rules: d.Rules, Tokens: d.Tokens, MCPURL: d.MCPURL, Features: d.Features, Exports: d.Exports, Notes: d.Notes, Read: d.Read, Bundles: d.Bundles, Correspondents: d.Correspondents, Shelf: d.Shelf, Log: d.Log})
 	if d.Auth != nil {
 		var wrap func(http.Handler) http.Handler
 		if d.AuthLimiter != nil {

@@ -1098,6 +1098,102 @@ export interface paths {
         patch: operations["update-tag"];
         trace?: never;
     };
+    "/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The person's access tokens, and what the form for a new one offers */
+        get: operations["list-tokens"];
+        put?: never;
+        /**
+         * Make an access token
+         * @description For an MCP client. The secret is in this answer and nowhere else: it is kept only as a hash. organize:write is never implied.
+         */
+        post: operations["create-token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tokens/revoke-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke every token of the person */
+        post: operations["revoke-all-tokens"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tokens/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke a token
+         * @description Takes effect with the next call the token makes.
+         */
+        delete: operations["revoke-token"];
+        options?: never;
+        head?: never;
+        /** Rename a token, narrow its scopes, or change its restrictions */
+        patch: operations["update-token"];
+        trace?: never;
+    };
+    "/tokens/{id}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What a token has done: its last calls */
+        get: operations["get-token-activity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tokens/{id}/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give a token a new secret
+         * @description The settings stay. The old secret stops working at once.
+         */
+        post: operations["rotate-token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2608,6 +2704,166 @@ export interface components {
              */
             readonly $schema?: string;
             templates: components["schemas"]["LensTemplate"][];
+        };
+        Token: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/Token.json
+             */
+            readonly $schema?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at?: string;
+            /** Format: int64 */
+            id: number;
+            /** @description The client name and version the client gave. */
+            last_client?: string;
+            /** Format: date-time */
+            last_used_at?: string;
+            last_used_ip?: string;
+            name: string;
+            /** @description The start of the secret, to tell tokens apart in a list. */
+            prefix: string;
+            /** @description The restrictions as one search, which is added to everything the token asks for. */
+            restriction_query?: string;
+            restrictions: components["schemas"]["TokenRestrictions"];
+            /** Format: date-time */
+            revoked_at?: string;
+            /** Format: date-time */
+            rotated_at?: string;
+            scopes: string[];
+        };
+        TokenActivity: {
+            /** Format: date-time */
+            at: string;
+            error?: string;
+            /** Format: int64 */
+            latency_ms: number;
+            ok: boolean;
+            /** Format: int64 */
+            results?: number;
+            /** @description The arguments, shortened. Never a message's content. */
+            summary: string;
+            tool: string;
+        };
+        TokenActivityOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/TokenActivityOutputBody.json
+             */
+            readonly $schema?: string;
+            /** @description The last calls, newest first (at most 500 are kept). */
+            calls: components["schemas"]["TokenActivity"][];
+        };
+        TokenCreateInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/TokenCreateInputBody.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: int64
+             * @description How long the token lives. 0 is no end, when the administrator allows it.
+             */
+            expires_in_days: number;
+            name: string;
+            restrictions: components["schemas"]["TokenRestrictions"];
+            scopes: string[] | null;
+        };
+        TokenCreated: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/TokenCreated.json
+             */
+            readonly $schema?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at?: string;
+            /** Format: int64 */
+            id: number;
+            /** @description The client name and version the client gave. */
+            last_client?: string;
+            /** Format: date-time */
+            last_used_at?: string;
+            last_used_ip?: string;
+            name: string;
+            /** @description The start of the secret, to tell tokens apart in a list. */
+            prefix: string;
+            /** @description The restrictions as one search, which is added to everything the token asks for. */
+            restriction_query?: string;
+            restrictions: components["schemas"]["TokenRestrictions"];
+            /** Format: date-time */
+            revoked_at?: string;
+            /** Format: date-time */
+            rotated_at?: string;
+            scopes: string[];
+            /** @description The secret. It is shown this once and cannot be read again; rotate the token for a new one. */
+            secret: string;
+        };
+        TokenOptions: {
+            allow_no_expiry: boolean;
+            /** @description False when the administrator has turned tokens off. */
+            enabled: boolean;
+            /** Format: int64 */
+            max_lifetime_days: number;
+            scopes: components["schemas"]["TokenScope"][];
+            url?: string;
+        };
+        TokenPatchInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/TokenPatchInputBody.json
+             */
+            readonly $schema?: string;
+            name?: string;
+            restrictions?: components["schemas"]["TokenRestrictions"];
+            /** @description A subset of the token's scopes. Scopes can be taken away, not added. */
+            scopes?: string[] | null;
+        };
+        TokenRestrictions: {
+            /** @description Only what is in one of these cases. */
+            cases?: string[] | null;
+            /** @description Nothing that is in one of these bundles, such as security. */
+            exclude_bundles?: string[] | null;
+            /** @description Only what one of these lenses shows. */
+            lenses?: string[] | null;
+            /** @description Only what is in one of these folders. */
+            mailboxes?: string[] | null;
+            /** @description Nothing older than this date, as YYYY-MM-DD. */
+            not_before?: string;
+        };
+        TokenRevokeAllOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/TokenRevokeAllOutputBody.json
+             */
+            readonly $schema?: string;
+            /** Format: int64 */
+            revoked: number;
+        };
+        TokenScope: {
+            /** @description May be ticked from the start. organize:write never is. */
+            default: boolean;
+            description: string;
+            name: string;
+        };
+        TokensOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/TokensOutputBody.json
+             */
+            readonly $schema?: string;
+            options: components["schemas"]["TokenOptions"];
+            tokens: components["schemas"]["Token"][];
         };
     };
     responses: never;
@@ -5379,6 +5635,225 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Tag"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokensOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenCreateInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenCreated"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "revoke-all-tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenRevokeAllOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "revoke-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenPatchInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Token"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-token-activity": {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenActivityOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "rotate-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenCreated"];
                 };
             };
             /** @description Error */

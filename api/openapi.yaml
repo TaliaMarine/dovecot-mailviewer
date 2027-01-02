@@ -2735,6 +2735,341 @@ components:
       required:
         - templates
       type: object
+    Token:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/Token.json
+          format: uri
+          readOnly: true
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        expires_at:
+          format: date-time
+          type: string
+        id:
+          format: int64
+          type: integer
+        last_client:
+          description: The client name and version the client gave.
+          type: string
+        last_used_at:
+          format: date-time
+          type: string
+        last_used_ip:
+          type: string
+        name:
+          type: string
+        prefix:
+          description: The start of the secret, to tell tokens apart in a list.
+          type: string
+        restriction_query:
+          description: The restrictions as one search, which is added to everything the token asks for.
+          type: string
+        restrictions:
+          $ref: "#/components/schemas/TokenRestrictions"
+        revoked_at:
+          format: date-time
+          type: string
+        rotated_at:
+          format: date-time
+          type: string
+        scopes:
+          items:
+            type: string
+          type: array
+      required:
+        - id
+        - name
+        - prefix
+        - scopes
+        - restrictions
+        - created_at
+      type: object
+    TokenActivity:
+      additionalProperties: false
+      properties:
+        at:
+          format: date-time
+          type: string
+        error:
+          type: string
+        latency_ms:
+          format: int64
+          type: integer
+        ok:
+          type: boolean
+        results:
+          format: int64
+          type: integer
+        summary:
+          description: The arguments, shortened. Never a message's content.
+          type: string
+        tool:
+          type: string
+      required:
+        - at
+        - tool
+        - summary
+        - latency_ms
+        - ok
+      type: object
+    TokenActivityOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/TokenActivityOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        calls:
+          description: The last calls, newest first (at most 500 are kept).
+          items:
+            $ref: "#/components/schemas/TokenActivity"
+          type: array
+      required:
+        - calls
+      type: object
+    TokenCreateInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/TokenCreateInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        expires_in_days:
+          description: How long the token lives. 0 is no end, when the administrator allows it.
+          format: int64
+          maximum: 3650
+          minimum: 0
+          type: integer
+        name:
+          maxLength: 80
+          minLength: 1
+          type: string
+        restrictions:
+          $ref: "#/components/schemas/TokenRestrictions"
+        scopes:
+          items:
+            type: string
+          maxItems: 10
+          minItems: 1
+          type:
+            - array
+            - "null"
+      required:
+        - name
+        - scopes
+        - restrictions
+        - expires_in_days
+      type: object
+    TokenCreated:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/TokenCreated.json
+          format: uri
+          readOnly: true
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        expires_at:
+          format: date-time
+          type: string
+        id:
+          format: int64
+          type: integer
+        last_client:
+          description: The client name and version the client gave.
+          type: string
+        last_used_at:
+          format: date-time
+          type: string
+        last_used_ip:
+          type: string
+        name:
+          type: string
+        prefix:
+          description: The start of the secret, to tell tokens apart in a list.
+          type: string
+        restriction_query:
+          description: The restrictions as one search, which is added to everything the token asks for.
+          type: string
+        restrictions:
+          $ref: "#/components/schemas/TokenRestrictions"
+        revoked_at:
+          format: date-time
+          type: string
+        rotated_at:
+          format: date-time
+          type: string
+        scopes:
+          items:
+            type: string
+          type: array
+        secret:
+          description: The secret. It is shown this once and cannot be read again; rotate the token for a new one.
+          type: string
+      required:
+        - secret
+        - id
+        - name
+        - prefix
+        - scopes
+        - restrictions
+        - created_at
+      type: object
+    TokenOptions:
+      additionalProperties: false
+      properties:
+        allow_no_expiry:
+          type: boolean
+        enabled:
+          description: False when the administrator has turned tokens off.
+          type: boolean
+        max_lifetime_days:
+          format: int64
+          type: integer
+        scopes:
+          items:
+            $ref: "#/components/schemas/TokenScope"
+          type: array
+        url:
+          type: string
+      required:
+        - enabled
+        - scopes
+        - max_lifetime_days
+        - allow_no_expiry
+      type: object
+    TokenPatchInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/TokenPatchInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        name:
+          maxLength: 80
+          minLength: 1
+          type: string
+        restrictions:
+          $ref: "#/components/schemas/TokenRestrictions"
+        scopes:
+          description: A subset of the token's scopes. Scopes can be taken away, not added.
+          items:
+            type: string
+          maxItems: 10
+          type:
+            - array
+            - "null"
+      type: object
+    TokenRestrictions:
+      additionalProperties: false
+      properties:
+        cases:
+          description: Only what is in one of these cases.
+          items:
+            type: string
+          maxItems: 20
+          type:
+            - array
+            - "null"
+        exclude_bundles:
+          description: Nothing that is in one of these bundles, such as security.
+          items:
+            type: string
+          maxItems: 20
+          type:
+            - array
+            - "null"
+        lenses:
+          description: Only what one of these lenses shows.
+          items:
+            type: string
+          maxItems: 20
+          type:
+            - array
+            - "null"
+        mailboxes:
+          description: Only what is in one of these folders.
+          items:
+            type: string
+          maxItems: 20
+          type:
+            - array
+            - "null"
+        not_before:
+          description: Nothing older than this date, as YYYY-MM-DD.
+          pattern: ^(\d{4}-\d{2}-\d{2})?$
+          type: string
+      type: object
+    TokenRevokeAllOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/TokenRevokeAllOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        revoked:
+          format: int64
+          type: integer
+      required:
+        - revoked
+      type: object
+    TokenScope:
+      additionalProperties: false
+      properties:
+        default:
+          description: May be ticked from the start. organize:write never is.
+          type: boolean
+        description:
+          type: string
+        name:
+          type: string
+      required:
+        - name
+        - description
+        - default
+      type: object
+    TokensOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/TokensOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        options:
+          $ref: "#/components/schemas/TokenOptions"
+        tokens:
+          items:
+            $ref: "#/components/schemas/Token"
+          type: array
+      required:
+        - tokens
+        - options
+      type: object
   securitySchemes:
     session:
       description: Opaque session cookie set by /auth/callback.
@@ -5369,5 +5704,202 @@ paths:
       summary: Rename a tag or change its colour
       tags:
         - tags
+  /tokens:
+    get:
+      operationId: list-tokens
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokensOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: The person's access tokens, and what the form for a new one offers
+      tags:
+        - tokens
+    post:
+      description: "For an MCP client. The secret is in this answer and nowhere else: it is kept only as a hash. organize:write is never implied."
+      operationId: create-token
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TokenCreateInputBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenCreated"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Make an access token
+      tags:
+        - tokens
+  /tokens/revoke-all:
+    post:
+      operationId: revoke-all-tokens
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenRevokeAllOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Revoke every token of the person
+      tags:
+        - tokens
+  /tokens/{id}:
+    delete:
+      description: Takes effect with the next call the token makes.
+      operationId: revoke-token
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Revoke a token
+      tags:
+        - tokens
+    patch:
+      operationId: update-token
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TokenPatchInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Token"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Rename a token, narrow its scopes, or change its restrictions
+      tags:
+        - tokens
+  /tokens/{id}/activity:
+    get:
+      operationId: get-token-activity
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+        - explode: false
+          in: query
+          name: limit
+          schema:
+            default: 100
+            format: int64
+            maximum: 500
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenActivityOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: "What a token has done: its last calls"
+      tags:
+        - tokens
+  /tokens/{id}/rotate:
+    post:
+      description: The settings stay. The old secret stops working at once.
+      operationId: rotate-token
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenCreated"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: Give a token a new secret
+      tags:
+        - tokens
 servers:
   - url: /api/v1

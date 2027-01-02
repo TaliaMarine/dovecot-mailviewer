@@ -7,7 +7,38 @@ package db
 import (
 	"net/netip"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+type ApiToken struct {
+	ID           int64
+	UserID       int64
+	Name         string
+	Prefix       string
+	SecretHash   []byte
+	Scopes       []string
+	Restrictions []byte
+	CreatedAt    time.Time
+	RotatedAt    *time.Time
+	ExpiresAt    *time.Time
+	RevokedAt    *time.Time
+	LastUsedAt   *time.Time
+	LastUsedIp   *netip.Addr
+	LastClient   *string
+}
+
+type ApiTokenActivity struct {
+	ID        int64
+	TokenID   int64
+	At        time.Time
+	Tool      string
+	Summary   string
+	Results   pgtype.Int4
+	LatencyMs int32
+	Ok        bool
+	Error     *string
+}
 
 type AuditLog struct {
 	ID           int64

@@ -82,6 +82,17 @@ type Config struct {
 	// export, docs/spec/09 §3).
 	ExportTTL time.Duration `koanf:"export_ttl"`
 	ExportMax int           `koanf:"export_max_messages"`
+	// MCP is the endpoint for AI agents (docs/spec/10). It is off unless turned on. MCPAddr, when set, serves it on a listener of its
+	// own (":8090"), so that it can be reached from the internal network only (G-34) while the web address is public; empty
+	// serves /mcp on the web address. MCPTokenMaxDays is the longest an access token may live, and MCPTokenNoExpiry lets one be
+	// made with no end.
+	MCPEnabled bool   `koanf:"mcp_enabled"`
+	MCPAddr    string `koanf:"mcp_addr"`
+	// MCPURL is the address clients are told to use (it appears in the snippets of the token form). Empty means the web address
+	// plus /mcp.
+	MCPURL           string `koanf:"mcp_url"`
+	MCPTokenMaxDays  int    `koanf:"mcp_token_max_days"`
+	MCPTokenNoExpiry bool   `koanf:"mcp_token_no_expiry"`
 	// OCRParallel is how many messages the OCR job reads at once, each with one tesseract on one thread. Size it to the cores
 	// the worker may use.
 	OCRParallel int    `koanf:"ocr_parallel"`
@@ -146,6 +157,8 @@ var defaults = map[string]any{
 	"ocr_parallel":        2,
 	"export_ttl":          "72h",
 	"export_max_messages": 50000,
+	"mcp_enabled":         false,
+	"mcp_token_max_days":  365,
 	"userdb_template":     "template0",
 
 	"auth_rate_limit_rps":   0.5,

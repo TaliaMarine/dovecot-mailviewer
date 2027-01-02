@@ -32,6 +32,7 @@ import (
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/store/db"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/syncer"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/telemetry"
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/tokens"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/userdb"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/webui"
 )
@@ -219,6 +220,8 @@ func serve() error {
 	var lensSvc api.LensService
 	var tagSvc api.TagService
 	var caseSvc api.CaseService
+	var tokenSvc *tokens.Service // nil unless the MCP endpoint is on
+	var tokenAPI api.TokenService
 	var ruleSvc api.AutoRuleService
 	var exportSvc api.ExportService
 	var noteSvc api.NoteService
@@ -313,6 +316,10 @@ func serve() error {
 		ss := &search.Service{Users: users, Accounts: accountAddresses(pool)}
 		searchSvc, ignoreSvc, lensSvc, readSvc, tagSvc, noteSvc = ss, ss, ss, ss, ss, ss
 		caseSvc, ruleSvc, bundleSvc = ss, ss, ss
+		if cfg.MCPEnabled {
+			tokenSvc = tokens.New(pool, tokens.Config{MaxLifetime: time.Duration(cfg.MCPTokenMaxDays) * 24 * time.Hour, AllowNoExpiry: cfg.MCPTokenNoExpiry})
+			tokenAPI = tokenSvc
+		}
 		correspondentSvc, shelfSvc = ss, ss
 	}
 
@@ -342,6 +349,9 @@ func serve() error {
 			Lenses:         lensSvc,
 			Tags:           tagSvc,
 			Cases:          caseSvc,
+			Tokens:         tokenAPI,
+			MCPURL:         cfg.MCPURL,
+			Features:       api.Features{MCP: cfg.MCPEnabled},
 			Rules:          ruleSvc,
 			Exports:        exportSvc,
 			Notes:          noteSvc,
