@@ -42,6 +42,8 @@ type BulkBatch struct {
 	ExpiresAt   time.Time
 	CaseID      *int64
 	Source      string
+	Actor       *string
+	Rationale   *string
 }
 
 type BulkChange struct {
@@ -75,6 +77,8 @@ type CaseItem struct {
 	Note      string
 	Source    string
 	AddedAt   time.Time
+	Actor     *string
+	Rationale *string
 }
 
 type Content struct {
@@ -130,6 +134,8 @@ type ContentTag struct {
 	StableKey string
 	Source    string
 	CreatedAt time.Time
+	Actor     *string
+	Rationale *string
 }
 
 type Export struct {

@@ -72,7 +72,7 @@ defineExpose({ show })
         <span class="dot" :style="{ background: tagColor(t.color) ?? 'var(--frk-ink-muted)' }" aria-hidden="true" />
         <label class="name">
           <span class="sr-only">Name of the tag “{{ t.name }}”</span>
-          <input v-model="names[t.id]" type="text" maxlength="64" autocomplete="off" @change="rename(t.id)" @keydown.enter.prevent="rename(t.id)" />
+          <input v-model="names[t.id]" type="text" maxlength="128" autocomplete="off" @change="rename(t.id)" @keydown.enter.prevent="rename(t.id)" />
         </label>
         <label class="hue">
           <span class="sr-only">Colour of “{{ t.name }}”</span>

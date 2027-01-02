@@ -19,16 +19,25 @@ import (
 
 // Errors.
 var (
-	// ErrTagName means a tag needs a name of 1 to 64 characters, without control characters.
-	ErrTagName = errors.New("search: a tag needs a name of 1 to 64 characters")
+	// ErrTagName means a tag needs a name of 1 to 128 characters, without control characters.
+	ErrTagName = errors.New("search: a tag needs a name of 1 to 128 characters, in parts of at most 40 separated by slashes, at most 6 deep")
 	// ErrTagExists means another tag has that name (names are not case-sensitive).
 	ErrTagExists = errors.New("search: a tag with that name exists already")
 	// ErrTagNotFound means there is no such tag.
 	ErrTagNotFound = errors.New("search: there is no such tag")
 )
 
-// MaxTagName is how long a tag's name may be, in characters.
-const MaxTagName = 64
+// Tag names nest with slashes (Clients/Acme/Invoices): up to MaxTagName characters in all, MaxTagSegment in each part, MaxTagDepth
+// parts (docs/spec/15, FB-A4). MaxTags is how many tags a person may have, so that nothing makes them without end.
+const (
+	MaxTagName    = 128
+	MaxTagSegment = 40
+	MaxTagDepth   = 6
+	MaxTags       = 5000
+)
+
+// ErrTooManyTags means the person has MaxTags tags already.
+var ErrTooManyTags = errors.New("search: there are too many tags")
 
 // ErrTagColor means the colour is not one of the ten the theme has (hue-1 to hue-10).
 var ErrTagColor = errors.New("search: a tag colour is hue-1 to hue-10, or none")
@@ -65,6 +74,15 @@ func cleanTagName(name string) (string, error) {
 	}
 	for _, r := range name {
 		if unicode.IsControl(r) {
+			return "", ErrTagName
+		}
+	}
+	parts := strings.Split(name, "/")
+	if len(parts) > MaxTagDepth {
+		return "", ErrTagName
+	}
+	for _, p := range parts {
+		if strings.TrimSpace(p) == "" || utf8.RuneCountInString(p) > MaxTagSegment {
 			return "", ErrTagName
 		}
 	}
@@ -114,6 +132,13 @@ func (s *Service) CreateTag(ctx context.Context, userID int64, name, color strin
 	pool, err := s.Users.For(ctx, userID)
 	if err != nil {
 		return TagInfo{}, err
+	}
+	var have int
+	if err := pool.QueryRow(ctx, `select count(*) from tags`).Scan(&have); err != nil {
+		return TagInfo{}, err
+	}
+	if have >= MaxTags {
+		return TagInfo{}, ErrTooManyTags
 	}
 	var t TagInfo
 	err = pool.QueryRow(ctx, `insert into tags (name, color) values ($1, nullif($2, '')) returning id, name, coalesce(color, ''), created_at`, name, color).

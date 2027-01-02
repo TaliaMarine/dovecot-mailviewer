@@ -255,8 +255,18 @@ func (c *compiler) visibility() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	av, err := c.agentVisibility()
+	if err != nil {
+		return "", err
+	}
 	if c.view == viewIgnored {
+		if av != "" {
+			return "(" + hidden + ") and " + av, nil
+		}
 		return hidden, nil
+	}
+	if av != "" {
+		return "not " + hidden + " and " + av, nil
 	}
 	return "not " + hidden, nil
 }
@@ -366,6 +376,9 @@ type scope struct {
 	lenses map[string]query.Node
 	// self reads the addresses that are the person's own, for the follow-up radar (06 §6). Nil where they are not known.
 	self func() ([]string, error)
+	// agent says the call is an access token's (agent.go): its restrictions, if any, are restrict, and the Ignored view is closed.
+	agent    bool
+	restrict query.Node
 }
 
 func (c *compiler) arg(v any) string {

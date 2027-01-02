@@ -56,8 +56,10 @@ type BulkAction struct {
 	Kind string // TagAdd, TagRemove, CaseAdd or CaseRemove
 	Tag  string // the name of an existing tag, for the tag actions
 	Case string // the name of an existing case, for the case actions
-	// Source says who asked: "user" (the default), or "rule" for the backfill of a rule.
+	// Source says who asked: "user" (the default), "rule" for the backfill of a rule, or "mcp" for an access token.
 	Source string
+	// Actor and Rationale say who, by name, and why, for what an access token does. They are kept with every change.
+	Actor, Rationale string
 }
 
 func (a BulkAction) forCase() bool { return a.Kind == CaseAdd || a.Kind == CaseRemove }
@@ -85,7 +87,9 @@ type Batch struct {
 	Kind        string
 	Tag         string // the tag the action is about, for the tag actions
 	Case        string // the case the action is about, for the case actions
-	Source      string // user or rule
+	Source      string // user, rule or mcp
+	Actor       string // the name of the access token, for source mcp
+	Rationale   string // why, as the token said
 	State       string // staged, applied or undone
 	Selection   Selection
 	Matched     int // messages the selection matched when last counted
@@ -125,6 +129,17 @@ func (s *Service) selectionSQL(ctx context.Context, userID int64, sel Selection)
 		if sql, args, err = compileSelection(q, s.clock(), sc); err != nil {
 			return "", nil, err
 		}
+	} else if _, agent := agentOf(ctx); agent {
+		// The ids of an agent come from outside: each is checked like a query is, restrictions and the Ignored view included.
+		sc, err := s.scope(ctx, userID)
+		if err != nil {
+			return "", nil, err
+		}
+		if sql, args, err = compileSelection(query.Query{V: query.Version}, s.clock(), sc); err != nil {
+			return "", nil, err
+		}
+		args = append(args, sel.IDs)
+		sql += fmt.Sprintf(" and c.id = any($%d::bigint[])", len(args))
 	} else {
 		sql = "select c.id from contents c where c.id = any($1::bigint[]) and exists (select 1 from message_locations l join mailboxes m on m.id = l.mailbox_id " +
 			"where l.content_id = c.id and l.expunged_at is null and not m.excluded)"
@@ -219,7 +234,10 @@ func (s *Service) StageBulk(ctx context.Context, userID int64, sel Selection, ac
 	if act.Source == "" {
 		act.Source = "user"
 	}
-	if act.Source != "user" && act.Source != "rule" {
+	if act.Source != "user" && act.Source != "rule" && act.Source != "mcp" {
+		return Batch{}, ErrBulkAction
+	}
+	if len(act.Actor) > 120 || len(act.Rationale) > 1000 {
 		return Batch{}, ErrBulkAction
 	}
 	pool, err := s.Users.For(ctx, userID)
@@ -234,7 +252,7 @@ func (s *Service) StageBulk(ctx context.Context, userID int64, sel Selection, ac
 	if err != nil {
 		return Batch{}, err
 	}
-	b := Batch{Kind: act.Kind, State: "staged", Selection: sel, Source: act.Source}
+	b := Batch{Kind: act.Kind, State: "staged", Selection: sel, Source: act.Source, Actor: act.Actor, Rationale: act.Rationale}
 	if err := pool.QueryRow(ctx, "select count(*) from ("+selSQL+") s", args...).Scan(&b.Matched); err != nil {
 		return Batch{}, err
 	}
@@ -293,8 +311,8 @@ func (s *Service) StageBulk(ctx context.Context, userID int64, sel Selection, ac
 	} else {
 		tagID = &tgt.id
 	}
-	err = pool.QueryRow(ctx, `insert into bulk_batches (kind, tag_id, case_id, source, selection, matched, would_change) values ($1, $2, $3, $4, $5, $6, $7)
-returning id, created_at, expires_at`, act.Kind, tagID, caseID, act.Source, raw, b.Matched, b.WouldChange).Scan(&b.ID, &b.CreatedAt, &b.ExpiresAt)
+	err = pool.QueryRow(ctx, `insert into bulk_batches (kind, tag_id, case_id, source, selection, matched, would_change, actor, rationale) values ($1, $2, $3, $4, $5, $6, $7, nullif($8, ''), nullif($9, ''))
+returning id, created_at, expires_at`, act.Kind, tagID, caseID, act.Source, raw, b.Matched, b.WouldChange, act.Actor, act.Rationale).Scan(&b.ID, &b.CreatedAt, &b.ExpiresAt)
 	if err != nil {
 		return Batch{}, err
 	}
@@ -309,7 +327,7 @@ type batchRow struct {
 	raw    []byte
 }
 
-const batchCols = `b.id, b.kind, coalesce(t.name, ''), coalesce(k.name, ''), b.source, b.selection, b.state, b.matched, b.would_change, b.changed,
+const batchCols = `b.id, b.kind, coalesce(t.name, ''), coalesce(k.name, ''), b.source, coalesce(b.actor, ''), coalesce(b.rationale, ''), b.selection, b.state, b.matched, b.would_change, b.changed,
 b.created_at, b.applied_at, b.undone_at, b.expires_at`
 const batchFrom = `from bulk_batches b left join tags t on t.id = b.tag_id left join cases k on k.id = b.case_id`
 
@@ -322,7 +340,7 @@ func (s *Service) loadBatch(ctx context.Context, q interface {
 	if lock {
 		stmt += " for update of b"
 	}
-	err := q.QueryRow(ctx, stmt, id).Scan(&r.b.ID, &r.b.Kind, &r.b.Tag, &r.b.Case, &r.b.Source, &r.raw, &r.b.State, &r.b.Matched, &r.b.WouldChange, &r.b.Changed,
+	err := q.QueryRow(ctx, stmt, id).Scan(&r.b.ID, &r.b.Kind, &r.b.Tag, &r.b.Case, &r.b.Source, &r.b.Actor, &r.b.Rationale, &r.raw, &r.b.State, &r.b.Matched, &r.b.WouldChange, &r.b.Changed,
 		&r.b.CreatedAt, &r.b.AppliedAt, &r.b.UndoneAt, &r.b.ExpiresAt, &tagID, &caseID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, ErrBatchNotFound
@@ -366,7 +384,7 @@ func (s *Service) ListBatches(ctx context.Context, userID int64, limit int) ([]B
 	for rows.Next() {
 		var b Batch
 		var raw []byte
-		if err := rows.Scan(&b.ID, &b.Kind, &b.Tag, &b.Case, &b.Source, &raw, &b.State, &b.Matched, &b.WouldChange, &b.Changed, &b.CreatedAt, &b.AppliedAt, &b.UndoneAt, &b.ExpiresAt); err != nil {
+		if err := rows.Scan(&b.ID, &b.Kind, &b.Tag, &b.Case, &b.Source, &b.Actor, &b.Rationale, &raw, &b.State, &b.Matched, &b.WouldChange, &b.Changed, &b.CreatedAt, &b.AppliedAt, &b.UndoneAt, &b.ExpiresAt); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(raw, &b.Selection)
@@ -405,26 +423,27 @@ func (s *Service) ApplyBulk(ctx context.Context, userID, id int64) (Batch, error
 	if err := tx.QueryRow(ctx, "select count(*) from ("+selSQL+") s", args...).Scan(&matched); err != nil {
 		return Batch{}, err
 	}
-	full := append(append([]any{}, args...), r.target.id, id, r.b.Source)
+	full := append(append([]any{}, args...), r.target.id, id, r.b.Source, r.b.Actor, r.b.Rationale)
 	tagP, batchP, srcP := fmt.Sprintf("$%d", len(args)+1), fmt.Sprintf("$%d", len(args)+2), fmt.Sprintf("$%d", len(args)+3)
+	actP, ratP := fmt.Sprintf("nullif($%d::text, '')", len(args)+4), fmt.Sprintf("nullif($%d::text, '')", len(args)+5)
 	var stmt string
 	switch r.b.Kind {
 	case TagAdd:
 		stmt = fmt.Sprintf(`with sel as (%s), ins as (
-  insert into content_tags (content_id, tag_id, stable_key, source)
-  select c.id, %s, c.stable_key, %s from contents c join sel on sel.id = c.id
+  insert into content_tags (content_id, tag_id, stable_key, source, actor, rationale)
+  select c.id, %s, c.stable_key, %s, %s, %s from contents c join sel on sel.id = c.id
   on conflict do nothing returning content_id)
-insert into bulk_changes (batch_id, content_id) select %s, content_id from ins`, selSQL, tagP, srcP, batchP)
+insert into bulk_changes (batch_id, content_id) select %s, content_id from ins`, selSQL, tagP, srcP, actP, ratP, batchP)
 	case TagRemove:
 		stmt = fmt.Sprintf(`with sel as (%s), del as (
   delete from content_tags ct using sel where ct.content_id = sel.id and ct.tag_id = %s returning ct.content_id, ct.source, ct.created_at)
 insert into bulk_changes (batch_id, content_id, prev_source, prev_created_at) select %s, content_id, source, created_at from del`, selSQL, tagP, batchP)
 	case CaseAdd:
 		stmt = fmt.Sprintf(`with sel as (%s), ins as (
-  insert into case_items (case_id, content_id, stable_key, source)
-  select %s, c.id, c.stable_key, %s from contents c join sel on sel.id = c.id
+  insert into case_items (case_id, content_id, stable_key, source, actor, rationale)
+  select %s, c.id, c.stable_key, %s, %s, %s from contents c join sel on sel.id = c.id
   on conflict do nothing returning content_id)
-insert into bulk_changes (batch_id, content_id) select %s, content_id from ins`, selSQL, tagP, srcP, batchP)
+insert into bulk_changes (batch_id, content_id) select %s, content_id from ins`, selSQL, tagP, srcP, actP, ratP, batchP)
 	case CaseRemove:
 		stmt = fmt.Sprintf(`with sel as (%s), del as (
   delete from case_items ci using sel where ci.content_id = sel.id and ci.case_id = %s returning ci.content_id, ci.source, ci.note, ci.added_at)
@@ -433,7 +452,7 @@ insert into bulk_changes (batch_id, content_id, prev_source, prev_note, prev_add
 		return Batch{}, ErrBulkAction
 	}
 	if r.b.Kind == TagRemove || r.b.Kind == CaseRemove {
-		full = full[:len(full)-1] // these statements do not use the source
+		full = full[:len(full)-3] // these statements use neither the source nor who asked
 	}
 	tag, err := tx.Exec(ctx, stmt, full...)
 	if err != nil {

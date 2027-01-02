@@ -106,7 +106,7 @@ defineExpose({ show })
       </label>
       <label v-if="chosen === NEW && kind === 'tag.add'" class="field">
         <span>Name of the new tag</span>
-        <input ref="nameInput" v-model="newName" type="text" maxlength="64" autocomplete="off" required />
+        <input ref="nameInput" v-model="newName" type="text" maxlength="128" autocomplete="off" required />
       </label>
 
       <div class="preview" role="status" aria-live="polite">

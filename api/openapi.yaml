@@ -216,7 +216,7 @@ components:
           type: string
         tag:
           description: The name of an existing tag, for the tag actions.
-          maxLength: 64
+          maxLength: 128
           type: string
       required:
         - kind
@@ -230,6 +230,9 @@ components:
             - /api/v1/BulkBatch.json
           format: uri
           readOnly: true
+          type: string
+        actor:
+          description: The name of the access token, when it was one.
           type: string
         applied_at:
           format: date-time
@@ -271,6 +274,9 @@ components:
           description: Messages the selection matched when it was last counted.
           format: int64
           type: integer
+        rationale:
+          description: Why, as the access token said.
+          type: string
         samples:
           description: Up to five of the newest messages of the selection, when staged.
           items:
@@ -279,10 +285,11 @@ components:
         selection:
           $ref: "#/components/schemas/BulkSelection"
         source:
-          description: "Who asked: the person, or the backfill of a rule."
+          description: "Who asked: the person, the backfill of a rule, or an access token."
           enum:
             - user
             - rule
+            - mcp
           type: string
         state:
           enum:
@@ -2653,7 +2660,7 @@ components:
           format: int64
           type: integer
         name:
-          description: "Up to 64 characters. A slash nests it for display: Clients/Acme. Search with tag:name, or tag:Clients/* for a whole branch."
+          description: "Up to 128 characters, in parts of at most 40 characters and at most 6 deep. A slash nests it: Clients/Acme. Search with tag:name, or tag:Clients/* for a whole branch."
           type: string
       required:
         - id
@@ -2676,7 +2683,7 @@ components:
           maxLength: 16
           type: string
         name:
-          maxLength: 64
+          maxLength: 128
           minLength: 1
           type: string
       required:
@@ -2697,7 +2704,7 @@ components:
           maxLength: 16
           type: string
         name:
-          maxLength: 64
+          maxLength: 128
           minLength: 1
           type: string
       type: object

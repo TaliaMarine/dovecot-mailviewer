@@ -29,7 +29,7 @@ type TagService interface {
 // Tag is one of the person's tags.
 type Tag struct {
 	ID        int64     `json:"id"`
-	Name      string    `json:"name" doc:"Up to 64 characters. A slash nests it for display: Clients/Acme. Search with tag:name, or tag:Clients/* for a whole branch."`
+	Name      string    `json:"name" doc:"Up to 128 characters, in parts of at most 40 characters and at most 6 deep. A slash nests it: Clients/Acme. Search with tag:name, or tag:Clients/* for a whole branch."`
 	Color     string    `json:"color,omitempty" doc:"One of the theme's ten hues, as hue-1 to hue-10, when the tag has one."`
 	Count     int       `json:"count" doc:"Messages that carry it."`
 	CreatedAt time.Time `json:"created_at"`
@@ -49,7 +49,7 @@ type tagOutput struct{ Body Tag }
 
 type tagCreateInput struct {
 	Body struct {
-		Name  string `json:"name" minLength:"1" maxLength:"64"`
+		Name  string `json:"name" minLength:"1" maxLength:"128"`
 		Color string `json:"color,omitempty" maxLength:"16" doc:"hue-1 to hue-10, or none."`
 	}
 }
@@ -57,7 +57,7 @@ type tagCreateInput struct {
 type tagPatchInput struct {
 	ID   int64 `path:"id" minimum:"1"`
 	Body struct {
-		Name  *string `json:"name,omitempty" minLength:"1" maxLength:"64"`
+		Name  *string `json:"name,omitempty" minLength:"1" maxLength:"128"`
 		Color *string `json:"color,omitempty" maxLength:"16" doc:"hue-1 to hue-10. Empty takes the colour away."`
 	}
 }
@@ -77,7 +77,7 @@ type BulkSelection struct {
 // BulkActionIn is what to do to the selection.
 type BulkActionIn struct {
 	Kind string `json:"kind" enum:"tag.add,tag.remove,case.add,case.remove"`
-	Tag  string `json:"tag,omitempty" maxLength:"64" doc:"The name of an existing tag, for the tag actions."`
+	Tag  string `json:"tag,omitempty" maxLength:"128" doc:"The name of an existing tag, for the tag actions."`
 	Case string `json:"case,omitempty" maxLength:"80" doc:"The name of an existing case, for the case actions."`
 }
 
@@ -102,7 +102,9 @@ type BulkBatch struct {
 	Kind        string        `json:"kind" enum:"tag.add,tag.remove,case.add,case.remove"`
 	Tag         string        `json:"tag,omitempty" doc:"The tag the action is about, for the tag actions."`
 	Case        string        `json:"case,omitempty" doc:"The case the action is about, for the case actions."`
-	Source      string        `json:"source" enum:"user,rule" doc:"Who asked: the person, or the backfill of a rule."`
+	Source      string        `json:"source" enum:"user,rule,mcp" doc:"Who asked: the person, the backfill of a rule, or an access token."`
+	Actor       string        `json:"actor,omitempty" doc:"The name of the access token, when it was one."`
+	Rationale   string        `json:"rationale,omitempty" doc:"Why, as the access token said."`
 	State       string        `json:"state" enum:"staged,applied,undone"`
 	Selection   BulkSelection `json:"selection"`
 	Matched     int           `json:"matched" doc:"Messages the selection matched when it was last counted."`
@@ -119,7 +121,7 @@ type BulkBatch struct {
 
 func batchOut(b search.Batch) BulkBatch {
 	out := BulkBatch{
-		ID: b.ID, Kind: b.Kind, Tag: b.Tag, Case: b.Case, Source: b.Source, State: b.State, Matched: b.Matched, WouldChange: b.WouldChange, Changed: b.Changed, Drift: b.Drift,
+		ID: b.ID, Kind: b.Kind, Tag: b.Tag, Case: b.Case, Source: b.Source, Actor: b.Actor, Rationale: b.Rationale, State: b.State, Matched: b.Matched, WouldChange: b.WouldChange, Changed: b.Changed, Drift: b.Drift,
 		CreatedAt: b.CreatedAt, AppliedAt: b.AppliedAt, UndoneAt: b.UndoneAt, ExpiresAt: b.ExpiresAt,
 		Selection: BulkSelection{Query: b.Selection.Query, IDs: b.Selection.IDs, ExcludeIDs: b.Selection.ExcludeIDs},
 		Samples:   make([]BulkSample, 0, len(b.Samples)), ByFolder: make([]BulkFolder, 0, len(b.ByMailbox)),
@@ -173,7 +175,7 @@ func registerTags(api huma.API, svc TagService, log *slog.Logger) {
 		case errors.Is(err, search.ErrTagColor):
 			return huma.Error400BadRequest("A tag colour is one of the ten hues of the theme, hue-1 to hue-10.")
 		case errors.Is(err, search.ErrTagName):
-			return huma.Error400BadRequest("Give the tag a name of 1 to 64 characters, without control characters.")
+			return huma.Error400BadRequest("Give the tag a name of 1 to 128 characters, in parts of at most 40 characters separated by slashes, at most 6 deep, without control characters.")
 		case errors.Is(err, search.ErrTagExists):
 			return huma.Error409Conflict("A tag with that name exists already.")
 		case errors.Is(err, search.ErrTagNotFound):

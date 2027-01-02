@@ -93,7 +93,11 @@ func (s *Service) scope(ctx context.Context, userID int64) (scope, error) {
 	if err != nil {
 		return scope{}, err
 	}
-	return scope{rules: rules, lenses: lenses, self: s.selfOf(ctx, userID)}, nil
+	sc := scope{rules: rules, lenses: lenses, self: s.selfOf(ctx, userID)}
+	if err := agentScope(ctx, &sc); err != nil {
+		return scope{}, err
+	}
+	return sc, nil
 }
 
 // lens writes another lens into this query (nested lenses, 05 §6). A lens that refers back to itself, directly or through

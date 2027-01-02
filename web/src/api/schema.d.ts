@@ -1313,6 +1313,8 @@ export interface components {
              * @example /api/v1/BulkBatch.json
              */
             readonly $schema?: string;
+            /** @description The name of the access token, when it was one. */
+            actor?: string;
             /** Format: date-time */
             applied_at?: string;
             /** @description Where the selection's messages are, when staged. */
@@ -1345,14 +1347,16 @@ export interface components {
              * @description Messages the selection matched when it was last counted.
              */
             matched: number;
+            /** @description Why, as the access token said. */
+            rationale?: string;
             /** @description Up to five of the newest messages of the selection, when staged. */
             samples: components["schemas"]["BulkSample"][];
             selection: components["schemas"]["BulkSelection"];
             /**
-             * @description Who asked: the person, or the backfill of a rule.
+             * @description Who asked: the person, the backfill of a rule, or an access token.
              * @enum {string}
              */
-            source: "user" | "rule";
+            source: "user" | "rule" | "mcp";
             /** @enum {string} */
             state: "staged" | "applied" | "undone";
             /** @description The tag the action is about, for the tag actions. */
@@ -2662,7 +2666,7 @@ export interface components {
             created_at: string;
             /** Format: int64 */
             id: number;
-            /** @description Up to 64 characters. A slash nests it for display: Clients/Acme. Search with tag:name, or tag:Clients/* for a whole branch. */
+            /** @description Up to 128 characters, in parts of at most 40 characters and at most 6 deep. A slash nests it: Clients/Acme. Search with tag:name, or tag:Clients/* for a whole branch. */
             name: string;
         };
         TagCreateInputBody: {

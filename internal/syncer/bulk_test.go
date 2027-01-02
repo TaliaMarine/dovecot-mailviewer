@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/search"
@@ -63,10 +64,13 @@ func TestTagNamesAreCheckedAndUnique(t *testing.T) {
 	if _, err := svc.CreateTag(ctx, f.uid, "2026 taxes", ""); !errors.Is(err, search.ErrTagExists) {
 		t.Errorf("names are not case-sensitive: %v", err)
 	}
-	for _, bad := range []string{"", "   ", "tab\there", "x" + string(make([]byte, 0)) + fmt.Sprintf("%0*d", 70, 0)} {
+	for _, bad := range []string{"", "   ", "tab\there", "x" + fmt.Sprintf("%0*d", 130, 0), strings.Repeat("a", 41), "a/b/c/d/e/f/g", "a//b", "a/ /b"} {
 		if _, err := svc.CreateTag(ctx, f.uid, bad, ""); !errors.Is(err, search.ErrTagName) {
 			t.Errorf("%q must be refused: %v", bad, err)
 		}
+	}
+	if _, err := svc.CreateTag(ctx, f.uid, "Clients/Acme/Invoices/2026/Q1/March", ""); err != nil {
+		t.Errorf("six levels deep is allowed: %v", err)
 	}
 	got, err := svc.UpdateTag(ctx, f.uid, f.tag("Old").ID, strp("New name"), strp("hue-2"))
 	if err != nil || got.Name != "New name" || got.Color != "hue-2" {
