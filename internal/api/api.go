@@ -57,6 +57,8 @@ type Options struct {
 	Tokens TokenService
 	// MCPURL is the address of the MCP endpoint that the token form shows to clients. Empty: the web address plus /mcp.
 	MCPURL string
+	// AttachmentTexts give the text that was read from an attachment. Nil leaves the endpoint out.
+	AttachmentTexts AttachmentTextService
 	// Exports write selections of messages to files. Nil leaves the endpoints out.
 	Exports ExportService
 	// Notes are the person's private notes on messages. Nil leaves the endpoints out.
@@ -189,6 +191,9 @@ func New(mux *http.ServeMux, b Build, opt Options) huma.API {
 	}
 	if opt.Tokens != nil || opt.MailDocOnly {
 		registerTokens(api, opt.Tokens, opt.Auth, opt.MCPURL, log)
+	}
+	if opt.AttachmentTexts != nil || opt.MailDocOnly {
+		registerAttachmentText(api, opt.AttachmentTexts, log)
 	}
 	if opt.Notes != nil || opt.MailDocOnly {
 		registerNotes(api, opt.Notes, log)

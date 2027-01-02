@@ -22,7 +22,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	fauth "github.com/TaliaMarine/dovecot-mailviewer/internal/auth"
-	"github.com/TaliaMarine/dovecot-mailviewer/internal/extract"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/mail"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/search"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/syncer"
@@ -63,8 +62,6 @@ type Deps struct {
 	Search  *search.Service
 	Mail    Mail
 	Exports Exports
-	// Extractor reads the text of attachments. Nil leaves get_attachment_text out.
-	Extractor *extract.Extractor
 	// Audit writes an audit event. Nil writes none.
 	Audit func(ctx context.Context, e fauth.AuditEvent)
 	// ClientIP says where a request came from, with the trusted proxies taken into account.

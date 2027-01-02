@@ -27,7 +27,7 @@ once and only its hash is kept. It is checked on every request: revoking, expiry
 |---|---|
 | `mail:search` | search; list lenses, tags and cases; facet counts |
 | `mail:read` | read messages and conversations as text |
-| `mail:attachments` | list attachments (one row per distinct file), fetch one (up to 1 MB), read the text of one |
+| `mail:attachments` | list attachments (one row per distinct file, and `attachment:word` to find the ones with a word inside), fetch one (up to 1 MB), read the text of one |
 | `mail:export` | create exports of what it can see (at most 10,000 messages) |
 | `organize:write` | add and remove tags, put messages in cases, undo its own batches. Never pre-ticked. Nothing here touches the mail server. |
 
@@ -38,7 +38,7 @@ is closed to every token. If a restriction cannot be worked out (its lens was de
 ## What an agent gets
 
 Tools: `search_messages`, `facet_counts`, `list_lenses`, `run_lens`, `list_tags`, `list_cases`, `get_message`, `get_thread`, `search_attachments`, `get_attachment`,
-`get_attachment_text` (PDFs need `pdftotext`, which the web image does not have; Word, Excel and text work), `create_tag`, `tag_messages`, `add_to_case`, `undo_batch`,
+`get_attachment_text` (the text the worker read when it indexed the message: PDFs through `pdftotext`, Word, Excel, text, and OCR of scans; read back 64 KB at a time with `offset`, so the web pod needs no PDF reader), `create_tag`, `tag_messages`, `add_to_case`, `undo_batch`,
 `export`, `get_export`. Every result that holds email text carries a notice that it is untrusted data, and bodies sit between
 `<<<UNTRUSTED EMAIL TEXT` and `UNTRUSTED EMAIL TEXT>>>` markers. Limits: 64 KB of body per message, 100 results a page, 60 calls a minute per token (429 with `Retry-After`),
 5,000 messages changed in one tagging call.

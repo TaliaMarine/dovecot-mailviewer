@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -136,9 +137,6 @@ type textRow struct {
 	// AttachmentText is the names of the attachments and what could be read from them.
 	AttachmentText string   `json:"attachment_text"`
 	Attachments    []attRow `json:"attachments"`
-	// KeepText says the message is read again (to hash its attachments, say) and OCR has already read some of them: the text the
-	// index holds, OCR text included, is kept, and those attachments keep what OCR made of them, so OCR does not run again.
-	KeepText bool `json:"keep_text"`
 }
 
 // attRow is one attachment of a message.
@@ -148,6 +146,9 @@ type attRow struct {
 	Mime     string  `json:"mime"`
 	Size     int64   `json:"size_bytes"`
 	Note     *string `json:"text_note"`
+	// Text is what was read from the attachment, kept on its own (attachment_texts), and TextSource says how: extract or ocr.
+	Text       string `json:"text"`
+	TextSource string `json:"text_source"`
 	// SHA256 is the hash of the attachment's bytes in hex, for the attachment shelf (06 §7). Empty when it could not be computed.
 	SHA256 string `json:"sha256"`
 }
@@ -198,6 +199,7 @@ func readAttachments(ctx context.Context, ex *extract.Extractor, raw []byte) ([]
 			res := ex.Text(ctx, a.Filename, a.ContentType, a.Data)
 			if res.Text != "" {
 				texts = append(texts, res.Text)
+				r.Text, r.TextSource = cleanText(res.Text, maxAttachmentText), "extract"
 			} else {
 				note := res.Note
 				r.Note = &note
@@ -206,6 +208,17 @@ func readAttachments(ctx context.Context, ex *extract.Extractor, raw []byte) ([]
 		rows = append(rows, r)
 	}
 	return rows, capText(strings.Join(append(names, texts...), " "), mail.MaxText)
+}
+
+// maxAttachmentText is the most text kept for one attachment, and maxMessageAttachmentText for all the attachments of a message.
+const (
+	maxAttachmentText        = 200_000
+	maxMessageAttachmentText = 1_000_000
+)
+
+// cleanText makes text fit for the database (no NUL, valid UTF-8) and at most n bytes.
+func cleanText(s string, n int) string {
+	return capText(strings.ToValidUTF8(strings.ReplaceAll(s, "\x00", ""), ""), n)
 }
 
 // capText cuts s to at most n bytes without splitting a character.
@@ -242,8 +255,8 @@ func storeTexts(ctx context.Context, pool *pgxpool.Pool, rows []textRow) error {
 	var updated []int64
 	res, err := tx.Query(ctx, `
 update contents c set body_text = x.body_text, snippet = x.snippet, sha256 = decode(x.sha256, 'hex'), text_note = x.text_note,
-  attachment_text = case when x.keep_text then c.attachment_text else nullif(x.attachment_text, '') end, attachments_read = true, state = 'text'
-from jsonb_to_recordset($1::jsonb) as x(id bigint, body_text text, snippet text, sha256 text, text_note text, attachment_text text, keep_text boolean)
+  attachment_text = nullif(x.attachment_text, ''), attachments_read = true, state = 'text'
+from jsonb_to_recordset($1::jsonb) as x(id bigint, body_text text, snippet text, sha256 text, text_note text, attachment_text text)
 where c.id = x.id and (c.state = 'metadata' or (c.state = 'text' and not c.attachments_read))
 returning c.id`, j)
 	if err != nil {
@@ -275,13 +288,27 @@ cross join lateral jsonb_to_recordset(x.attachments) as a(idx int, filename text
 where x.id = any($2::bigint[])`, j, updated); err != nil {
 		return err
 	}
+	// What was read from each attachment, on its own; a message keeps at most maxMessageAttachmentText of it.
+	if _, err := tx.Exec(ctx, `
+insert into attachment_texts (content_id, idx, source, body)
+select id, idx, text_source, text from (
+  select x.id, a.idx, a.text_source, a.text,
+         sum(length(a.text)) over (partition by x.id order by a.idx) as running
+  from jsonb_to_recordset($1::jsonb) as x(id bigint, attachments jsonb)
+  cross join lateral jsonb_to_recordset(x.attachments) as a(idx int, text text, text_source text)
+  where x.id = any($2::bigint[]) and a.text is not null and btrim(a.text) <> ''
+) t where running <= $3`, j, updated, maxMessageAttachmentText); err != nil {
+		return fmt.Errorf("storing the text of attachments: %w", err)
+	}
 	return tx.Commit(ctx)
 }
 
 // keepOCR looks, for the messages that are read again, at what OCR already made of their attachments. An attachment that would wait
-// for OCR once more, and that OCR has decided on before (any note but "waiting for OCR"), keeps that result, and the message keeps the
-// text the index holds, which has the OCR text in it. Reading a message again (migrations 00011 and 00017 ask for it) must not send
-// every scan through OCR again: on a real archive that takes hours.
+// for OCR once more keeps OCR's decision: a note other than "waiting for OCR" ("OCR found no text", "OCR failed", "too small to hold
+// text" for a logo, "took too long", "too large") stays as it was, and text that OCR read is carried over from attachment_texts, so
+// that it is stored again with the message and OCR does not run on it twice. Reading a message again (migrations 00011, 00017 and
+// 00024 ask for it) must not send every scan through OCR again. A scan whose OCR text was read before attachment_texts existed has
+// no note and no stored text: it waits for OCR once more, which is how its text comes to be kept on its own.
 func keepOCR(ctx context.Context, tx pgx.Tx, rows []textRow) error {
 	ids := make([]int64, 0, len(rows))
 	for _, r := range rows {
@@ -295,9 +322,9 @@ func keepOCR(ctx context.Context, tx pgx.Tx, rows []textRow) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	// Anything but "waiting for OCR" on an attachment that would wait for OCR now is OCR's decision: its text (no note), "OCR found
-	// no text", "OCR failed", "too small to hold text" (a logo), "took too long", "too large".
-	res, err := tx.Query(ctx, `select a.content_id, a.idx, a.text_note from attachments a join contents c on c.id = a.content_id
+	res, err := tx.Query(ctx, `select a.content_id, a.idx, a.text_note, t.body from attachments a
+join contents c on c.id = a.content_id
+left join attachment_texts t on t.content_id = a.content_id and t.idx = a.idx and t.source = 'ocr'
 where a.content_id = any($1::bigint[]) and c.state = 'text' and a.text_note is distinct from $2`, ids, extract.NoteNeedsOCR)
 	if err != nil {
 		return err
@@ -306,15 +333,22 @@ where a.content_id = any($1::bigint[]) and c.state = 'text' and a.text_note is d
 		id  int64
 		idx int
 	}
-	done := map[key]*string{}
+	type decided struct {
+		note *string
+		text *string
+	}
+	done := map[key]decided{}
 	for res.Next() {
 		var k key
-		var note *string
-		if err := res.Scan(&k.id, &k.idx, &note); err != nil {
+		var d decided
+		if err := res.Scan(&k.id, &k.idx, &d.note, &d.text); err != nil {
 			res.Close()
 			return err
 		}
-		done[k] = note
+		if d.note == nil && d.text == nil {
+			continue // read by OCR before the text was kept: read again
+		}
+		done[k] = d
 	}
 	res.Close()
 	if err := res.Err(); err != nil {
@@ -326,9 +360,14 @@ where a.content_id = any($1::bigint[]) and c.state = 'text' and a.text_note is d
 			if a.Note == nil || *a.Note != extract.NoteNeedsOCR {
 				continue
 			}
-			if note, ok := done[key{rows[i].ID, a.Idx}]; ok {
-				a.Note = note
-				rows[i].KeepText = true
+			d, ok := done[key{rows[i].ID, a.Idx}]
+			if !ok {
+				continue
+			}
+			a.Note = d.note
+			if d.text != nil {
+				a.Text, a.TextSource = *d.text, "ocr"
+				rows[i].AttachmentText = capText(strings.TrimSpace(rows[i].AttachmentText+" "+*d.text), mail.MaxText)
 			}
 		}
 	}

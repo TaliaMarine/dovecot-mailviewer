@@ -221,6 +221,7 @@ func serve() error {
 	var lensSvc api.LensService
 	var tagSvc api.TagService
 	var caseSvc api.CaseService
+	var attachTextSvc api.AttachmentTextService
 	var tokenSvc *tokens.Service // nil unless the MCP endpoint is on
 	var tokenAPI api.TokenService
 	var mcpExports *syncer.Exports
@@ -320,11 +321,12 @@ func serve() error {
 		ss := &search.Service{Users: users, Accounts: accountAddresses(pool)}
 		searchSvc, ignoreSvc, lensSvc, readSvc, tagSvc, noteSvc = ss, ss, ss, ss, ss, ss
 		caseSvc, ruleSvc, bundleSvc = ss, ss, ss
+		attachTextSvc = ss
 		if cfg.MCPEnabled {
 			tokenSvc = tokens.New(pool, tokens.Config{MaxLifetime: time.Duration(cfg.MCPTokenMaxDays) * 24 * time.Hour, AllowNoExpiry: cfg.MCPTokenNoExpiry})
 			tokenAPI = tokenSvc
 			if mailSvc != nil && cfg.HasRole(config.RoleAPI) {
-				md := mcpserver.Deps{Tokens: tokenSvc, Search: ss, Mail: mailSvc, Extractor: extract.New(cfg.PdfToText), Audit: authSvc.Audit, Log: log, Version: version,
+				md := mcpserver.Deps{Tokens: tokenSvc, Search: ss, Mail: mailSvc, Audit: authSvc.Audit, Log: log, Version: version,
 					ClientIP: func(r *http.Request) string { return httpx.ClientIP(r, proxies) }}
 				if mcpExports != nil {
 					md.Exports = mcpExports
@@ -354,34 +356,35 @@ func serve() error {
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: httpx.NewHandler(httpx.Deps{
-			Log:            log,
-			Build:          api.Build{Version: version, Commit: commit},
-			Telemetry:      tel,
-			Ready:          pool.Ping,
-			Auth:           authSvc,
-			Mail:           mailSvc,
-			Sync:           syncControl,
-			Search:         searchSvc,
-			Ignore:         ignoreSvc,
-			Lenses:         lensSvc,
-			Tags:           tagSvc,
-			Cases:          caseSvc,
-			Tokens:         tokenAPI,
-			MCP:            mainMCP,
-			MCPURL:         cfg.MCPURL,
-			Features:       api.Features{MCP: cfg.MCPEnabled},
-			Rules:          ruleSvc,
-			Exports:        exportSvc,
-			Notes:          noteSvc,
-			Bundles:        bundleSvc,
-			Read:           readSvc,
-			Correspondents: correspondentSvc,
-			Shelf:          shelfSvc,
-			Limiter:        httpx.NewLimiter(cfg.RateLimitRPS, cfg.RateLimitBurst),
-			AuthLimiter:    authLimiter, // sign-in is rare: a script hammering it is not a person
-			TrustedProxies: proxies,
-			Web:            web,
-			HSTS:           strings.HasPrefix(cfg.BaseURL, "https://"),
+			Log:             log,
+			Build:           api.Build{Version: version, Commit: commit},
+			Telemetry:       tel,
+			Ready:           pool.Ping,
+			Auth:            authSvc,
+			Mail:            mailSvc,
+			Sync:            syncControl,
+			Search:          searchSvc,
+			Ignore:          ignoreSvc,
+			Lenses:          lensSvc,
+			Tags:            tagSvc,
+			Cases:           caseSvc,
+			Tokens:          tokenAPI,
+			AttachmentTexts: attachTextSvc,
+			MCP:             mainMCP,
+			MCPURL:          cfg.MCPURL,
+			Features:        api.Features{MCP: cfg.MCPEnabled},
+			Rules:           ruleSvc,
+			Exports:         exportSvc,
+			Notes:           noteSvc,
+			Bundles:         bundleSvc,
+			Read:            readSvc,
+			Correspondents:  correspondentSvc,
+			Shelf:           shelfSvc,
+			Limiter:         httpx.NewLimiter(cfg.RateLimitRPS, cfg.RateLimitBurst),
+			AuthLimiter:     authLimiter, // sign-in is rare: a script hammering it is not a person
+			TrustedProxies:  proxies,
+			Web:             web,
+			HSTS:            strings.HasPrefix(cfg.BaseURL, "https://"),
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return ctx },

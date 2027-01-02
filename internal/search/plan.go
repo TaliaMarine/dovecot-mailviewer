@@ -33,7 +33,7 @@ type Plan struct {
 var notYet = map[string]string{
 	"bcc": "bcc:", "cat": "cat:", "taxonomy": "taxonomy:", "entity": "entity:",
 	"amount": "amount:", "currency": "currency:", "lang": "lang:",
-	"near": "near:", "like": "like:", "dkim": "dkim:", "attachment": "attachment:",
+	"near": "near:", "like": "like:", "dkim": "dkim:",
 }
 
 // specialUse are the folder kinds that in: accepts by name (05 §1).
@@ -490,6 +490,8 @@ func (c *compiler) field(n *query.Field) (string, error) {
 			return "", &query.Error{At: n.At, Msg: "case: write the name of a case"}
 		}
 		return fmt.Sprintf("exists (select 1 from case_items ci join cases k on k.id = ci.case_id where ci.content_id = c.id and lower(k.name) = lower(%s))", c.arg(name)), nil
+	case "attachment":
+		return c.attachmentText(n)
 	case "ext", "mime", "att":
 		return c.shelfField(n)
 	case "awaiting", "unanswered":
@@ -789,4 +791,42 @@ func compileSelection(q query.Query, now time.Time, sc scope) (string, []any, er
 	sql := "select c.id from contents c where " + where + " and exists (select 1 from message_locations l join mailboxes m on m.id = l.mailbox_id " +
 		"where l.content_id = c.id and l.expunged_at is null and not m.excluded)"
 	return sql, c.args, nil
+}
+
+// attachmentTextCond is the condition, on an attachment (aliased at), that a word or phrase is in the text read from it (PDF, Office
+// files, text, OCR of a scan) or in its name, in the same stemmers as a bare word (docs/spec/05 §1). It is the row condition of the
+// shelf and the file browser, and, inside exists, the message condition of attachment:word.
+func (c *compiler) attachmentTextCond(n *query.Field) (string, error) {
+	v := strings.TrimSpace(n.Value)
+	if v == "" {
+		return "", &query.Error{At: n.At, Msg: "attachment: write a word or a \"phrase\" to look for inside attachments"}
+	}
+	names := fmt.Sprintf("at.filename ilike %s", c.arg("%"+escapeLike(strings.TrimSuffix(v, "*"))+"%"))
+	if !n.Quoted && strings.HasSuffix(v, "*") {
+		stem := keepLetters(strings.TrimSuffix(v, "*"))
+		if stem == "" {
+			return "", &query.Error{At: n.At, Msg: "a prefix needs at least one letter or digit before the *"}
+		}
+		return fmt.Sprintf("(exists (select 1 from attachment_texts t where t.content_id = at.content_id and t.idx = at.idx and t.tsv_exact @@ to_tsquery('simple', unaccent(%s) || ':*')) or %s)", c.arg(stem), names), nil
+	}
+	value := v
+	if n.Quoted {
+		value = `"` + strings.ReplaceAll(value, `"`, "") + `"`
+	}
+	a := "frk_fold(" + c.arg(value) + ")"
+	cond := fmt.Sprintf("t.tsv @@ websearch_to_tsquery('english', %[1]s) or t.tsv_nl @@ websearch_to_tsquery('dutch', %[1]s) or "+
+		"t.tsv_fr @@ websearch_to_tsquery('french', %[1]s) or t.tsv_exact @@ websearch_to_tsquery('simple', unaccent(%[1]s))", a)
+	if !n.Quoted && isPrefixable(v) {
+		cond += fmt.Sprintf(" or t.tsv_exact @@ to_tsquery('simple', unaccent(%s) || ':*')", c.arg(strings.ToLower(v)))
+	}
+	return fmt.Sprintf("(exists (select 1 from attachment_texts t where t.content_id = at.content_id and t.idx = at.idx and (%s)) or %s)", cond, names), nil
+}
+
+// attachmentText is attachment:word for a message: it has an attachment with the word in its text or its name.
+func (c *compiler) attachmentText(n *query.Field) (string, error) {
+	cond, err := c.attachmentTextCond(n)
+	if err != nil {
+		return "", err
+	}
+	return "exists (select 1 from attachments at where at.content_id = c.id and " + cond + ")", nil
 }

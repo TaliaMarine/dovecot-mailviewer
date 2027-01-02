@@ -32,6 +32,9 @@ func (c *compiler) attCond(n *query.Field) (cond string, ok bool, err error) {
 		if cond, ok := attachmentKinds[v]; ok {
 			return cond, true, nil
 		}
+	case "attachment":
+		cond, err := c.attachmentTextCond(n)
+		return cond, true, err
 	}
 	return "", false, nil
 }
@@ -64,7 +67,7 @@ func (c *compiler) shelfField(n *query.Field) (string, error) {
 	return "exists (select 1 from attachments at where at.content_id = c.id and " + cond + ")", nil
 }
 
-// rowTerms are the conditions, on an attachment, that the query's own top-level terms about files (ext:, mime:, filename:, has:pdf)
+// rowTerms are the conditions, on an attachment, that the query's own top-level terms about files (ext:, mime:, filename:, has:pdf, attachment:word)
 // put on the rows of the shelf: a shelf asked for ext:pdf lists the PDFs, not every file of the messages that carried one.
 func (c *compiler) rowTerms(root query.Node) ([]string, error) {
 	if root == nil {

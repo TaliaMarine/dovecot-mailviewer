@@ -46,6 +46,8 @@ type Deps struct {
 	Rules api.AutoRuleService
 	// Tokens are the access tokens of the MCP endpoint. Nil leaves the endpoints out.
 	Tokens api.TokenService
+	// AttachmentTexts give the text read from an attachment. Nil leaves the endpoint out.
+	AttachmentTexts api.AttachmentTextService
 	// MCP is the MCP endpoint, served at /mcp. Nil leaves it out.
 	MCP http.Handler
 	// MCPURL and Features go to the API (the token form, and what the interface shows).
@@ -99,7 +101,7 @@ func NewHandler(d Deps) http.Handler {
 	})
 	mux.Handle("GET /metrics", promhttp.HandlerFor(d.Telemetry.Registry, promhttp.HandlerOpts{}))
 
-	api.New(mux, d.Build, api.Options{Auth: d.Auth, Mail: d.Mail, Sync: d.Sync, Search: d.Search, Ignore: d.Ignore, Lenses: d.Lenses, Tags: d.Tags, Cases: d.Cases, Rules: d.Rules, Tokens: d.Tokens, MCPURL: d.MCPURL, Features: d.Features, Exports: d.Exports, Notes: d.Notes, Read: d.Read, Bundles: d.Bundles, Correspondents: d.Correspondents, Shelf: d.Shelf, Log: d.Log})
+	api.New(mux, d.Build, api.Options{Auth: d.Auth, Mail: d.Mail, Sync: d.Sync, Search: d.Search, Ignore: d.Ignore, Lenses: d.Lenses, Tags: d.Tags, Cases: d.Cases, Rules: d.Rules, Tokens: d.Tokens, AttachmentTexts: d.AttachmentTexts, MCPURL: d.MCPURL, Features: d.Features, Exports: d.Exports, Notes: d.Notes, Read: d.Read, Bundles: d.Bundles, Correspondents: d.Correspondents, Shelf: d.Shelf, Log: d.Log})
 	if d.Auth != nil {
 		var wrap func(http.Handler) http.Handler
 		if d.AuthLimiter != nil {

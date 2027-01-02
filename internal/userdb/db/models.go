@@ -27,6 +27,17 @@ type Attachment struct {
 	Sha256    []byte
 }
 
+type AttachmentText struct {
+	ContentID int64
+	Idx       int32
+	Source    string
+	Body      string
+	Tsv       interface{}
+	TsvNl     interface{}
+	TsvFr     interface{}
+	TsvExact  interface{}
+}
+
 type BulkBatch struct {
 	ID          int64
 	Kind        string

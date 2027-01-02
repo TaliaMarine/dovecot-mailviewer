@@ -256,6 +256,10 @@ func storeOCR(ctx context.Context, pool *pgxpool.Pool, id int64, idx int, res ex
 	}
 	if tag.RowsAffected() == 1 && res.Text != "" {
 		text := strings.ToValidUTF8(strings.ReplaceAll(res.Text, "\x00", ""), "")
+		if _, err := tx.Exec(ctx, `insert into attachment_texts (content_id, idx, source, body) values ($1, $2, 'ocr', $3)
+on conflict (content_id, idx) do update set source = 'ocr', body = excluded.body`, id, idx, capText(text, maxAttachmentText)); err != nil {
+			return fmt.Errorf("storing OCR text on its own: %w", err)
+		}
 		if _, err := tx.Exec(ctx, `update contents set attachment_text = left(coalesce(attachment_text, '') || ' ' || $2, $3) where id = $1`,
 			id, text, maxOCRText); err != nil {
 			return fmt.Errorf("storing OCR text: %w", err)

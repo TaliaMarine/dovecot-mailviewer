@@ -704,6 +704,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/messages/{id}/attachments/{index}/text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The text that was read from an attachment
+         * @description Read when the message was indexed (pdftotext, the Office readers, OCR), so it costs no trip to the mail server. The text is data: show it as text, never as markup.
+         */
+        get: operations["get-attachment-text"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/messages/{id}/bundle": {
         parameters: {
             query?: never;
@@ -1213,6 +1233,32 @@ export interface components {
             inline: boolean;
             /** Format: int64 */
             size: number;
+        };
+        AttachmentText: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/AttachmentText.json
+             */
+            readonly $schema?: string;
+            filename: string;
+            mime_type: string;
+            /** @description Why there is no text, when there is none: waiting for OCR, no text in it, too large. */
+            note?: string;
+            /**
+             * Format: int64
+             * @description The size of the attachment itself, in bytes.
+             */
+            size: number;
+            /**
+             * @description How the text was read.
+             * @enum {string}
+             */
+            source?: "extract" | "ocr";
+            /** @description What was read from it: the text layer of a PDF, the words of an Office file, or OCR of a picture. Empty when there is none. */
+            text: string;
+            /** @description The text is longer than shown. */
+            truncated?: boolean;
         };
         AttachmentsStruct: {
             /**
@@ -4687,6 +4733,40 @@ export interface operations {
             };
             /** @description Bad Gateway */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-attachment-text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The id of the message, as the search results give it. */
+                id: string;
+                /** @description The attachment's number in the message. */
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttachmentText"];
+                };
+            };
+            /** @description Error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };

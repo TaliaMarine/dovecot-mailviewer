@@ -27,11 +27,9 @@ func (s *Server) registerTools() {
 	register(s, "list_cases", "The person's cases (collections of messages for one matter), with how many messages each holds.", tokens.ScopeSearch, true, s.listCases)
 	register(s, "get_message", "Read one message: headers, the text of the body (at most 64 KB), and its attachments.", tokens.ScopeRead, true, s.getMessage)
 	register(s, "get_thread", "Read a whole conversation, oldest first. Bodies are included only when asked for.", tokens.ScopeRead, true, s.getThread)
-	register(s, "search_attachments", "List attachments, one row for each distinct file however many times it was sent, for a search.", tokens.ScopeAttachments, true, s.searchAttachments)
+	register(s, "search_attachments", "List attachments, one row for each distinct file however many times it was sent, for a search. Put attachment:word (or attachment:\"a phrase\") in the query to list only the files with that word inside their text or name.", tokens.ScopeAttachments, true, s.searchAttachments)
 	register(s, "get_attachment", "Fetch one attachment as base64, up to 1 MB. Use get_attachment_text for documents.", tokens.ScopeAttachments, true, s.getAttachment)
-	if s.d.Extractor != nil {
-		register(s, "get_attachment_text", "Read the text of one attachment (PDF, Word, Excel, text), at most 64 KB.", tokens.ScopeAttachments, true, s.getAttachmentText)
-	}
+	register(s, "get_attachment_text", "Read the text that was read from one attachment (PDF, Word, Excel, text, or OCR of a scan), 64 KB at a time: give offset to read on. To find which attachments mention a word, search with attachment:word.", tokens.ScopeAttachments, true, s.getAttachmentText)
 	register(s, "create_tag", "Make a tag. Names nest with slashes, up to 6 levels and 128 characters.", tokens.ScopeOrganize, false, s.createTag)
 	register(s, "tag_messages", "Add and remove tags on messages, named by id or chosen by a search. Done at once and undone with undo_batch. Only inside this app.", tokens.ScopeOrganize, false, s.tagMessages)
 	register(s, "add_to_case", "Put messages in a case, named by id or chosen by a search. Done at once and undone with undo_batch. Only inside this app.", tokens.ScopeOrganize, false, s.addToCase)
@@ -622,28 +620,55 @@ func (s *Server) getAttachment(ctx context.Context, c *Call, in GetAttachmentIn)
 	return AttachmentBytesOut{Notice: Notice, Filename: a.Filename, ContentType: a.ContentType, Size: int64(len(data)), Base64: base64.StdEncoding.EncodeToString(data)}, 1, nil
 }
 
-// AttachmentTextOut is the text of an attachment.
-type AttachmentTextOut struct {
-	Notice    string `json:"notice"`
-	Filename  string `json:"filename"`
-	Text      string `json:"text" jsonschema:"between the markers <<<UNTRUSTED EMAIL TEXT and UNTRUSTED EMAIL TEXT>>>"`
-	Truncated bool   `json:"truncated,omitempty"`
-	Note      string `json:"note,omitempty" jsonschema:"why there is no text, when there is none"`
+// GetAttachmentTextIn is the input of get_attachment_text.
+type GetAttachmentTextIn struct {
+	MessageID string `json:"message_id" jsonschema:"a message id from a search"`
+	Index     int    `json:"index" jsonschema:"the attachment's index, from get_message or search_attachments"`
+	Offset    int    `json:"offset,omitempty" jsonschema:"where to start, in bytes of text, to read on after a truncated answer"`
 }
 
-func (s *Server) getAttachmentText(ctx context.Context, c *Call, in GetAttachmentIn) (AttachmentTextOut, int, error) {
-	if _, err := s.oneMessage(ctx, c, in.MessageID); err != nil {
+// AttachmentTextOut is the text of an attachment.
+type AttachmentTextOut struct {
+	Notice     string `json:"notice"`
+	Filename   string `json:"filename"`
+	MimeType   string `json:"mime_type"`
+	Text       string `json:"text" jsonschema:"between the markers <<<UNTRUSTED EMAIL TEXT and UNTRUSTED EMAIL TEXT>>>"`
+	Source     string `json:"source,omitempty" jsonschema:"extract (a text layer, an Office file) or ocr (read from a picture)"`
+	Total      int    `json:"total_bytes" jsonschema:"how much text there is in all"`
+	Truncated  bool   `json:"truncated,omitempty"`
+	NextOffset int    `json:"next_offset,omitempty" jsonschema:"give this as offset to read on"`
+	Note       string `json:"note,omitempty" jsonschema:"why there is no text, when there is none"`
+}
+
+// getAttachmentText reads the text the worker read when it indexed the message (pdftotext, the Office readers, OCR), so the web
+// pod needs no reader of its own and a scan's OCR is not done again.
+func (s *Server) getAttachmentText(ctx context.Context, c *Call, in GetAttachmentTextIn) (AttachmentTextOut, int, error) {
+	cid, err := s.oneMessage(ctx, c, in.MessageID)
+	if err != nil {
 		return AttachmentTextOut{}, 0, err
 	}
-	a, data, err := s.d.Mail.Attachment(ctx, c.UserID, in.MessageID, in.Index)
-	if err != nil {
+	info, err := s.d.Search.AttachmentText(ctx, c.UserID, cid, in.Index)
+	if errors.Is(err, search.ErrNoAttachment) {
 		return AttachmentTextOut{}, 0, userErrf("there is no attachment %d in that message", in.Index)
 	}
-	res := s.d.Extractor.Text(ctx, a.Filename, a.ContentType, data)
-	text, cut := capText(res.Text, MaxBody)
-	out := AttachmentTextOut{Notice: Notice, Filename: a.Filename, Truncated: cut, Note: res.Note}
-	if text != "" {
-		out.Text = wrapBody(text)
+	if err != nil {
+		return AttachmentTextOut{}, 0, err
+	}
+	out := AttachmentTextOut{Notice: Notice, Filename: info.Filename, MimeType: info.Mime, Source: info.Source, Total: len(info.Text), Note: info.Note}
+	if info.Text == "" {
+		return out, 1, nil
+	}
+	start := in.Offset
+	if start < 0 || start > len(info.Text) {
+		return AttachmentTextOut{}, 0, userErrf("offset is beyond the end of the text (%d bytes)", len(info.Text))
+	}
+	for start < len(info.Text) && info.Text[start]&0xC0 == 0x80 {
+		start++ // never start inside a character
+	}
+	text, cut := capText(info.Text[start:], MaxBody)
+	out.Text, out.Truncated = wrapBody(text), cut
+	if cut {
+		out.NextOffset = start + len(text)
 	}
 	return out, 1, nil
 }

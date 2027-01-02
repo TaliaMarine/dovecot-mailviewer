@@ -465,3 +465,57 @@ func TestAPlainHTTPClientNeedsOnlyTheBearerAndTheHeadersOfTheSpecAreAccepted(t *
 		t.Fatalf("with only the bearer: %d %s", code, body)
 	}
 }
+
+// The text of an attachment is read back from what the worker stored, in pages, and only for a message the token may see.
+func TestAnAgentReadsTheTextOfAnAttachmentInPages(t *testing.T) {
+	e := newEnv(t, 100)
+	in, inCID := e.message(e.alice, "INBOX", 1, "Contract with Acme", "acme@example.test", "see attached", day)
+	out, outCID := e.message(e.alice, "INBOX", 2, "Private letter", "x@example.test", "see attached", day)
+	pool, _ := e.users.For(context.Background(), e.alice)
+	long := strings.Repeat("Paragraph about payment terms. ", 4000) // about 124 KB
+	for cid, body := range map[int64]string{inCID: long, outCID: "secret text"} {
+		if _, err := pool.Exec(context.Background(), `insert into attachments (content_id, idx, filename, mime, size_bytes, sha256) values ($1::bigint, 0, 'terms.pdf', 'application/pdf', 1000, sha256(convert_to('terms' || $1::bigint::text, 'UTF8')))`, cid); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(context.Background(), `update contents set has_attachments = true where id = $1`, cid); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(context.Background(), `insert into attachment_texts (content_id, idx, source, body) values ($1, 0, 'extract', $2)`, cid, body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.svc.CreateLens(context.Background(), e.alice, "Acme", "from:acme@example.test"); err != nil {
+		t.Fatal(err)
+	}
+	s := e.client(e.token(e.alice, "reader", tokens.Restrictions{Lenses: []string{"Acme"}}, tokens.ScopeSearch, tokens.ScopeAttachments))
+
+	first, msg := call(t, s, "get_attachment_text", map[string]any{"message_id": in, "index": 0})
+	if msg != "" {
+		t.Fatal(msg)
+	}
+	if first["filename"] != "terms.pdf" || first["source"] != "extract" || first["truncated"] != true || !strings.HasPrefix(first["text"].(string), "<<<UNTRUSTED EMAIL TEXT") {
+		t.Fatalf("%v", first)
+	}
+	next := int(first["next_offset"].(float64))
+	if next <= 0 || next > mcpserver.MaxBody {
+		t.Fatalf("a page is at most %d bytes: %d", mcpserver.MaxBody, next)
+	}
+	second, msg := call(t, s, "get_attachment_text", map[string]any{"message_id": in, "index": 0, "offset": next})
+	if msg != "" || second["total_bytes"] != first["total_bytes"] {
+		t.Fatalf("%v %q", second, msg)
+	}
+	if _, msg := call(t, s, "get_attachment_text", map[string]any{"message_id": in, "index": 0, "offset": 99999999}); msg == "" {
+		t.Error("an offset beyond the end is refused")
+	}
+	if _, msg := call(t, s, "get_attachment_text", map[string]any{"message_id": out, "index": 0}); msg == "" {
+		t.Error("a message outside the token's restrictions gives no attachment text")
+	}
+	if _, msg := call(t, s, "get_attachment_text", map[string]any{"message_id": in, "index": 5}); !strings.Contains(msg, "no attachment") {
+		t.Errorf("no such attachment: %q", msg)
+	}
+	// And it is found by the words inside it, through the attachments tool.
+	found, msg := call(t, s, "search_attachments", map[string]any{"query": "attachment:payment"})
+	if msg != "" || found["total"].(float64) != 1 {
+		t.Fatalf("%v %q", found, msg)
+	}
+}

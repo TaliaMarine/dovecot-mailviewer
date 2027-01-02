@@ -2,9 +2,12 @@ package search
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/search/query"
 )
@@ -164,4 +167,50 @@ func (s *Service) ThreadOf(ctx context.Context, userID, contentID int64) (int64,
 		return 0, nil
 	}
 	return *id, nil
+}
+
+// ErrNoAttachment means the message has no attachment with that number.
+var ErrNoAttachment = errors.New("search: there is no such attachment")
+
+// AttachmentTextInfo is one attachment with the text that was read from it.
+type AttachmentTextInfo struct {
+	Filename string
+	Mime     string
+	Size     int64
+	// Text is what pdftotext, the Office readers or OCR made of it. Empty when there is none; Note then says why.
+	Text string
+	// Source is how the text was read: "extract" or "ocr".
+	Source string
+	// Note is why there is no text ("waiting for OCR", "no text in it", "too large"...), or empty.
+	Note string
+}
+
+// AttachmentText returns the text read from one attachment of a message. The caller must have checked that the message may be seen
+// (VisibleIDs, or a session's own mail): this reads the attachment of an id in the index.
+func (s *Service) AttachmentText(ctx context.Context, userID, contentID int64, idx int) (AttachmentTextInfo, error) {
+	pool, err := s.Users.For(ctx, userID)
+	if err != nil {
+		return AttachmentTextInfo{}, err
+	}
+	var out AttachmentTextInfo
+	var text, source, note *string
+	err = pool.QueryRow(ctx, `select a.filename, a.mime, a.size_bytes, t.body, t.source, a.text_note from attachments a
+left join attachment_texts t on t.content_id = a.content_id and t.idx = a.idx where a.content_id = $1 and a.idx = $2`, contentID, idx).
+		Scan(&out.Filename, &out.Mime, &out.Size, &text, &source, &note)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return AttachmentTextInfo{}, ErrNoAttachment
+	}
+	if err != nil {
+		return AttachmentTextInfo{}, err
+	}
+	if text != nil {
+		out.Text, out.Source = *text, *source
+	}
+	if note != nil {
+		out.Note = *note
+	}
+	if out.Text == "" && out.Note == "" {
+		out.Note = "no text was read from it"
+	}
+	return out, nil
 }

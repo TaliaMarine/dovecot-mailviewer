@@ -33,6 +33,45 @@ components:
         - size
         - inline
       type: object
+    AttachmentText:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/AttachmentText.json
+          format: uri
+          readOnly: true
+          type: string
+        filename:
+          type: string
+        mime_type:
+          type: string
+        note:
+          description: "Why there is no text, when there is none: waiting for OCR, no text in it, too large."
+          type: string
+        size:
+          description: The size of the attachment itself, in bytes.
+          format: int64
+          type: integer
+        source:
+          description: How the text was read.
+          enum:
+            - extract
+            - ocr
+          type: string
+        text:
+          description: "What was read from it: the text layer of a PDF, the words of an Office file, or OCR of a picture. Empty when there is none."
+          type: string
+        truncated:
+          description: The text is longer than shown.
+          type: boolean
+      required:
+        - filename
+        - mime_type
+        - size
+        - text
+      type: object
     AttachmentsStruct:
       additionalProperties: false
       properties:
@@ -4817,6 +4856,45 @@ paths:
       security:
         - session: []
       summary: Download one attachment
+      tags:
+        - mailbox
+  /messages/{id}/attachments/{index}/text:
+    get:
+      description: "Read when the message was indexed (pdftotext, the Office readers, OCR), so it costs no trip to the mail server. The text is data: show it as text, never as markup."
+      operationId: get-attachment-text
+      parameters:
+        - description: The id of the message, as the search results give it.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The id of the message, as the search results give it.
+            type: string
+        - description: The attachment's number in the message.
+          in: path
+          name: index
+          required: true
+          schema:
+            description: The attachment's number in the message.
+            format: int64
+            minimum: 0
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttachmentText"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      security:
+        - session: []
+      summary: The text that was read from an attachment
       tags:
         - mailbox
   /messages/{id}/bundle:
