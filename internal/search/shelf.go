@@ -70,7 +70,10 @@ type ShelfFilter struct {
 	Year   int    // the year the carrying message arrived (UTC)
 	Name   string // part of the file name
 
-	noExt bool // files with no extension (the file browser's "(none)" directory); set by the file browser only
+	// Set by the file browser only: files with no extension (its "(none)" directory), and files of messages that have a copy in one of
+	// these folders, by exact name.
+	noExt     bool
+	mailboxes string // exact folder names, joined by \x1f (a string, so that a filter stays comparable)
 }
 
 // ShelfParams is a request for the shelf.
@@ -150,6 +153,12 @@ var shelfSorts = map[string]struct {
 // rowsCTE is the CTE of the files of the selected messages. The conditions come from the query and the filter, except the facet
 // being counted, which counts with its own filter off (omit).
 func (s *Service) rowsCTE(ctx context.Context, userID int64, root query.Node, f ShelfFilter, omit string) (string, *compiler, error) {
+	return s.rowsCTEd(ctx, userID, root, f, omit, true)
+}
+
+// rowsCTEd is rowsCTE that says whether the rows carry their kind, extension and size class (ext, kind and size_class). Working them
+// out costs more than all the rest of the statement, so a caller that does not filter or count by them leaves them out.
+func (s *Service) rowsCTEd(ctx context.Context, userID int64, root query.Node, f ShelfFilter, omit string, derived bool) (string, *compiler, error) {
 	sc, err := s.scope(ctx, userID)
 	if err != nil {
 		return "", nil, err
@@ -171,6 +180,10 @@ func (s *Service) rowsCTE(ctx context.Context, userID int64, root query.Node, f 
 	if f.noExt && omit != "ext" {
 		conds = append(conds, "e.ext is null")
 	}
+	if f.mailboxes != "" {
+		conds = append(conds, "s.id in (select l.content_id from message_locations l join mailboxes m on m.id = l.mailbox_id "+
+			"where l.expunged_at is null and not m.excluded and m.name = any(string_to_array("+c.arg(f.mailboxes)+"::text, E'\\x1f')))")
+	}
 	if f.Size != "" && omit != "size" {
 		conds = append(conds, "x.size_class = "+c.arg(f.Size))
 	}
@@ -187,20 +200,29 @@ func (s *Service) rowsCTE(ctx context.Context, userID int64, root query.Node, f 
 	for _, cond := range conds {
 		extra += " and (" + cond + ")"
 	}
+	derivedCols, laterals := "", ""
+	if derived {
+		// offset 0 keeps the planner from writing the extension into the kind at every place it is read
+		derivedCols = ", x.kind, e.ext, x.size_class"
+		laterals = fmt.Sprintf(`
+  cross join lateral (select %s as ext offset 0) e
+  cross join lateral (select %s as kind, %s as size_class offset 0) x`, extOf, kindOf, sizeClass)
+	}
 	cte := fmt.Sprintf(`sel as (
-  select c.id, coalesce(c.thread_id, -c.id) as tk, c.received_at, c.subject, c.from_name, c.from_addr, c.from_domain
+  select c.id, coalesce(c.thread_id, -c.id) as tk, c.received_at, c.from_addr, c.from_domain
   from contents c where c.has_attachments and %s and %s
 ),
-r as (
-  select at.sha256, at.content_id, at.idx, at.filename, at.mime, at.size_bytes, s.tk, s.received_at, s.subject, s.from_name, s.from_addr, s.from_domain,
-    x.kind, e.ext, x.size_class
-  from attachments at join sel s on s.id = at.content_id
-  cross join lateral (select %s as ext) e
-  cross join lateral (select %s as kind, %s as size_class) x
+-- materialized: whoever reads the rows decides nothing about how they are found, so that a join of theirs cannot be planned into the middle of it
+r as materialized (
+  select at.sha256, at.content_id, at.idx, at.filename, at.size_bytes, s.tk, s.received_at, s.from_addr, s.from_domain%s
+  from attachments at join sel s on s.id = at.content_id%s
   where at.sha256 is not null%s
-)`, where, visible, extOf, kindOf, sizeClass, extra)
+)`, where, visible, derivedCols, laterals, extra)
 	return cte, c, nil
 }
+
+// derived says the filter reads the kind, extension or size class of the files.
+func (f ShelfFilter) derived() bool { return f.Kind != "" || f.Ext != "" || f.Size != "" || f.noExt }
 
 func (f ShelfFilter) check() error {
 	if f.Kind != "" && !inList(ShelfKinds, f.Kind) || f.Size != "" && !inList(ShelfSizes, f.Size) {
@@ -274,7 +296,7 @@ func (s *Service) shelfOf(ctx context.Context, userID int64, root query.Node, p 
 	}
 
 	// The page.
-	cte, c, err := s.rowsCTE(ctx, userID, root, p.Filter, "")
+	cte, c, err := s.rowsCTEd(ctx, userID, root, p.Filter, "", facets || p.Filter.derived())
 	if err != nil {
 		return out, err
 	}
@@ -294,37 +316,43 @@ func (s *Service) shelfOf(ctx context.Context, userID int64, root query.Node, p 
 	if so.time {
 		sortVal = "(extract(epoch from " + so.expr + ") * 1000000)::bigint"
 	}
+	// One pass over the rows: each file's group gives, besides its counts, which copy is the newest (the one that names it and opens it) and
+	// the names it went by. The newest copy is then read by its key, so that nothing but the hundred files of the page is looked at twice.
+	// The total is counted in the same statement, so that the rows are found once and not twice.
 	sql := fmt.Sprintf(`with %s,
 g as (
   select r.sha256, %s as sortval, count(distinct r.content_id) as copies, count(distinct r.tk) as threads,
-    min(r.received_at) as first_at, max(r.received_at) as last_at, max(r.size_bytes) as size_bytes
+    min(r.received_at) as first_at, max(r.received_at) as last_at, max(r.size_bytes) as size_bytes,
+    (array_agg(r.content_id order by r.received_at desc, r.content_id desc, r.idx))[1] as rc,
+    (array_agg(r.idx order by r.received_at desc, r.content_id desc, r.idx))[1] as ri,
+    array_agg(distinct r.filename) as names
   from r group by r.sha256 %s
   order by %s desc, r.sha256 desc limit %s
-),
-rep as (
-  select distinct on (r.sha256) r.sha256, r.content_id, r.idx, r.filename, r.mime, r.kind, r.ext, r.subject, r.from_name, r.from_addr, r.received_at
-  from r where r.sha256 in (select sha256 from g)
-  order by r.sha256, r.received_at desc, r.content_id desc, r.idx
 )
 select g.sha256, g.sortval, g.copies, g.threads, g.first_at, g.last_at, g.size_bytes,
-  rep.content_id, rep.idx, rep.filename, rep.mime, rep.kind, coalesce(rep.ext, ''), rep.subject, coalesce(rep.from_name, ''), coalesce(rep.from_addr, ''), rep.received_at,
+  c.id, at.idx, at.filename, at.mime, x.kind, coalesce(e.ext, ''), c.subject, coalesce(c.from_name, ''), coalesce(c.from_addr, ''), c.received_at,
   coalesce(loc.mailbox, ''), coalesce(loc.uid, 0), coalesce(loc.uidvalidity, 0),
-  (select coalesce(array_agg(n order by n), '{}') from (select distinct r2.filename as n from r r2 where r2.sha256 = g.sha256 and r2.filename <> rep.filename limit 5) z),
-  (select thread_id from contents where id = rep.content_id)
-from g join rep on rep.sha256 = g.sha256
+  (select coalesce(array_agg(n order by n), '{}') from (select n from unnest(g.names) n where n <> at.filename order by n limit 5) z),
+  c.thread_id,
+  (select count(distinct r3.sha256) from r r3)
+from g join attachments at on at.content_id = g.rc and at.idx = g.ri
+join contents c on c.id = g.rc
+cross join lateral (select %s as ext) e
+cross join lateral (select %s as kind) x
 left join lateral (
   select m.name as mailbox, l.uid, l.uidvalidity
   from message_locations l join mailboxes m on m.id = l.mailbox_id
-  where l.content_id = rep.content_id and l.expunged_at is null and not m.excluded
+  where l.content_id = c.id and l.expunged_at is null and not m.excluded
   order by m.name = 'INBOX' desc, l.internal_date desc limit 1
 ) loc on true
-order by g.sortval desc, g.sha256 desc`, cte, sortVal, having, sortVal, c.arg(int64(p.Limit+1)))
+order by g.sortval desc, g.sha256 desc`, cte, sortVal, having, sortVal, c.arg(int64(p.Limit+1)), extOf, kindOf)
 	rows, err := pool.Query(ctx, sql, c.args...)
 	if err != nil {
 		return out, err
 	}
 	out.Items = []ShelfItem{}
 	var sortVals []int64
+	counted := false // the statement gave the total, which it does for every row
 	for rows.Next() {
 		var it ShelfItem
 		var sha []byte
@@ -334,7 +362,7 @@ order by g.sortval desc, g.sha256 desc`, cte, sortVal, having, sortVal, c.arg(in
 		var size int64
 		if err := rows.Scan(&sha, &sortv, &it.Copies, &it.Threads, &it.FirstAt, &it.LastAt, &size,
 			&it.Latest.ID, &it.Latest.Index, &it.Filename, &it.Mime, &it.Kind, &it.Ext, &it.Latest.Subject, &it.Latest.FromName, &it.Latest.FromAddr, &it.Latest.ReceivedAt,
-			&it.Latest.Mailbox, &uid, &validity, &it.Names, &thread); err != nil {
+			&it.Latest.Mailbox, &uid, &validity, &it.Names, &thread, &out.Total); err != nil {
 			rows.Close()
 			return out, err
 		}
@@ -343,6 +371,7 @@ order by g.sortval desc, g.sha256 desc`, cte, sortVal, having, sortVal, c.arg(in
 		if thread != nil {
 			it.Latest.ThreadID = *thread
 		}
+		counted = true
 		out.Items = append(out.Items, it)
 		sortVals = append(sortVals, sortv)
 	}
@@ -366,7 +395,9 @@ order by g.sortval desc, g.sha256 desc`, cte, sortVal, having, sortVal, c.arg(in
 			errs[i] = fn()
 		}()
 	}
-	run(0, func() (err error) { out.Total, err = s.shelfCount(ctx, userID, pool, root, p.Filter); return })
+	if !counted && p.Cursor != "" { // a page past the last one has no rows to carry the total: count it by itself
+		run(0, func() (err error) { out.Total, err = s.shelfCount(ctx, userID, pool, root, p.Filter); return })
+	}
 	run(1, func() (err error) { out.Pending, err = s.shelfPending(ctx, userID, pool, root); return })
 	if facets {
 		s.shelfFacets(ctx, userID, pool, root, p.Filter, &out.Facets, run, 2)
@@ -382,7 +413,7 @@ order by g.sortval desc, g.sha256 desc`, cte, sortVal, having, sortVal, c.arg(in
 
 // shelfCount is how many files the shelf holds for a request.
 func (s *Service) shelfCount(ctx context.Context, userID int64, pool pooler, root query.Node, f ShelfFilter) (int, error) {
-	cte, c, err := s.rowsCTE(ctx, userID, root, f, "")
+	cte, c, err := s.rowsCTEd(ctx, userID, root, f, "", f.derived())
 	if err != nil {
 		return 0, err
 	}

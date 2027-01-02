@@ -323,7 +323,7 @@ func TestIgnoredMailIsInNoDirectoryCountOrListing(t *testing.T) {
 	if got := f.files(search.RootLabel, []string{search.NoLabelDir}, search.FilesParams{}); len(got.Items) != 0 {
 		t.Errorf("(no label) is empty now: %v", fileNames(got))
 	}
-	// And a folder that is named like the Ignored view cannot open it: it is listed, but no search can name it.
+	// And a folder that is named like the Ignored view cannot open it: it is listed, but no search can name it (its Query is empty).
 	f.put(mailSpec{folder: "Ignored", id: "i1", subject: "In a folder", from: "Carol <carol@other.test>", to: []string{me}, at: day(9, 9), body: "Hi.",
 		atts: []att{{"hidden.pdf", "application/pdf", []byte("%PDF-1.4 hidden")}}})
 	f.sync("Ignored")
@@ -331,8 +331,8 @@ func TestIgnoredMailIsInNoDirectoryCountOrListing(t *testing.T) {
 	if d.Query != "" || d.QueryExact || d.Files != 1 {
 		t.Errorf("a folder called Ignored: %+v", d)
 	}
-	if got := f.files(search.RootFolder, []string{"Ignored"}, search.FilesParams{Recursive: true}); len(got.Items) != 0 {
-		t.Errorf("a folder called Ignored: %v", fileNames(got))
+	if got := f.files(search.RootFolder, []string{"Ignored"}, search.FilesParams{Recursive: true}); !slices.Equal(fileNames(got), []string{"hidden.pdf"}) {
+		t.Errorf("a folder called Ignored lists its own files and not the ignored mail: %v", fileNames(got))
 	}
 }
 

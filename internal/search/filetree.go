@@ -198,9 +198,9 @@ func (s *Service) mailboxRefs(ctx context.Context, pool pooler) ([]mailboxRef, e
 	return out, rows.Err()
 }
 
-// folderNames are the folders at a path (recursive: and below it), by name. Folders that the language reads as something else (in:any,
-// in:ignored) are left out: they cannot be named by a search, and in:ignored would open the Ignored view.
-func folderNames(refs []mailboxRef, path []string, recursive bool) []string {
+// folderNames are the folders at a path (recursive: and below it), by name. With forQuery, the folders that the language reads as
+// something else (in:any, in:ignored) are left out: they cannot be named by a search, and in:ignored would open the Ignored view.
+func folderNames(refs []mailboxRef, path []string, recursive, forQuery bool) []string {
 	var out []string
 	for _, m := range refs {
 		if len(m.parts) < len(path) || !recursive && len(m.parts) != len(path) {
@@ -213,14 +213,14 @@ func folderNames(refs []mailboxRef, path []string, recursive bool) []string {
 				break
 			}
 		}
-		if lower := strings.ToLower(m.name); ok && lower != "any" && lower != "ignored" {
+		if lower := strings.ToLower(m.name); ok && (!forQuery || lower != "any" && lower != "ignored") {
 			out = append(out, m.name)
 		}
 	}
 	return out
 }
 
-// foldersNode writes a set of folders as one predicate: in:"A" OR in:"A/B".
+// foldersNode writes a set of folders as one predicate: in:"A" OR in:"A/B". It is the Query of a folder directory.
 func foldersNode(names []string) query.Node {
 	switch len(names) {
 	case 0:
@@ -292,11 +292,12 @@ func (s *Service) selector(ctx context.Context, pool pooler, root string, path [
 		if err != nil {
 			return dirSel{}, err
 		}
-		node := foldersNode(folderNames(refs, path, recursive))
-		if node == nil {
+		// The folders are a filter on the files' messages and not a search: one lookup of the folders' messages, and not one for each of them.
+		names := folderNames(refs, path, recursive, false)
+		if len(names) == 0 {
 			return noFiles, nil
 		}
-		return dirSel{node: node}, nil
+		return dirSel{filter: ShelfFilter{mailboxes: strings.Join(names, "\x1f")}}, nil
 	}
 	return dirSel{}, ErrFileRoot
 }
@@ -327,7 +328,7 @@ func (s *Service) Dirs(ctx context.Context, userID int64, root string, path []st
 	if err != nil {
 		return nil, err
 	}
-	cte, c, err := s.rowsCTE(ctx, userID, node, ShelfFilter{}, "")
+	cte, c, err := s.rowsCTEd(ctx, userID, node, ShelfFilter{}, "", root == RootType)
 	if err != nil {
 		return nil, err
 	}
@@ -364,7 +365,8 @@ select r.from_domain, r.from_domain, '', count(distinct r.sha256), count(distinc
 from r where coalesce(r.from_domain, '') <> '' group by 1`, cte)
 		case 1:
 			stmt = fmt.Sprintf(`with %s
-select lower(r.from_addr), lower(r.from_addr), coalesce((array_agg(r.from_name order by r.received_at desc) filter (where coalesce(r.from_name, '') <> ''))[1], ''),
+select lower(r.from_addr), lower(r.from_addr),
+  coalesce((select n.from_name from contents n where n.id = (array_agg(r.content_id order by r.received_at desc, r.content_id desc))[1]), ''),
   count(distinct r.sha256), count(distinct r.content_id), false
 from r where r.from_domain = lower(%s) and coalesce(r.from_addr, '') <> '' group by 1`, cte, c.arg(path[0]))
 		}
@@ -491,7 +493,7 @@ func (s *Service) dirQuery(d *Dir, root string, refs []mailboxRef) {
 	case RootDate:
 		d.Query = text(field("date", strings.Join(d.Path, "-"), false))
 	case RootFolder:
-		d.Query = text(foldersNode(folderNames(refs, d.Path, true)))
+		d.Query = text(foldersNode(folderNames(refs, d.Path, true, true)))
 		d.QueryExact = d.Query != ""
 	case RootType:
 		d.QueryExact = false
