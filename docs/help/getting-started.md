@@ -20,6 +20,7 @@ What Franking adds on top of your mail:
 | Come back to the same search every week | Lenses: saved searches with live counts ([Filters and facets](filters-and-facets.md)) |
 | Sort mail your own way | Tags, hierarchical tags, cases, notes, rules ([Organizing](organizing.md)) |
 | See who you write with, and what is waiting | People, organisations, the follow-up radar and the Attachments shelf ([People and attachments](people-and-attachments.md)) |
+| Browse your attachments like a drive, and search inside them | The Files place: a tree by label, person, folder, date or type, with a preview and `attachment:word` ([Files](files.md)) |
 | Hand mail to someone else | Exports to ZIP, MBOX, CSV, Excel and PDF ([Exports](exports.md)) |
 | Let an AI assistant help sort your mail | A safe, revocable connection ([Driving an AI](ai-agents.md)) |
 
@@ -61,7 +62,7 @@ It is not an error. Newest mail is indexed first, so recent messages are searcha
 
 **The sidebar** has, from top to bottom:
 
-- **Places**: *People* and *Attachments*. Each opens a view of its own; press it again to return to the mail.
+- **Places**: *People*, *Attachments* and *Files*. Each opens a view of its own; press it again to return to the mail. *Files* shows the attachments as a tree of labels, people, folders, dates or types, with a preview ([Files](files.md)).
 - **Lenses**: your saved searches. Each shows how many messages it holds now, how many are new since you last opened it, and a small bar chart of the last 12 weeks.
 - **Bundles**: mail sorted by intent (Human, Newsletters, Receipts and invoices, Notifications, Outreach, Security, Calendar, Personal).
 - **Tags** and **Cases**: what you have made, with counts.
