@@ -1,0 +1,74 @@
+/* What the windows of the access-token screens share. Colours come from the theme tokens only. */
+.btn {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--frk-hairline);
+  border-radius: var(--frk-radius-control);
+  background: var(--frk-paper);
+  color: var(--frk-ink);
+  font: inherit;
+  cursor: pointer;
+}
+.btn.small {
+  min-height: 28px;
+  font-size: 13px;
+}
+.btn:hover:not(:disabled) {
+  background: var(--frk-hover);
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.btn.primary {
+  border-color: var(--frk-registered);
+  background: var(--frk-registered);
+  color: var(--frk-on-accent);
+}
+.btn.primary:hover:not(:disabled) {
+  background: var(--frk-registered);
+  filter: brightness(1.1);
+}
+.btn.danger {
+  border-color: var(--frk-franked);
+  color: var(--frk-franked);
+}
+.btn:focus-visible {
+  outline: 2px solid var(--frk-registered);
+  outline-offset: 2px;
+}
+.problem {
+  margin: 8px 0;
+  padding: 8px 10px;
+  color: var(--frk-franked);
+  border: 1px solid var(--frk-franked);
+  border-radius: var(--frk-radius-control);
+  font-size: 14px;
+}
+.hint {
+  margin: 6px 0;
+  font-size: 13px;
+  color: var(--frk-ink-muted);
+}
+.field {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 10px;
+  font-size: 14px;
+}
+.field input[type='text'],
+.field input[type='number'],
+.field input[type='date'] {
+  box-sizing: border-box;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--frk-hairline);
+  border-radius: var(--frk-radius-control);
+  background: var(--frk-paper);
+  color: var(--frk-ink);
+  font: inherit;
+}
+.field input:focus-visible {
+  outline: 2px solid var(--frk-registered);
+  outline-offset: 1px;
+}

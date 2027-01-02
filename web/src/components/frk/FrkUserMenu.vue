@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { mdiLogout } from '@mdi/js'
+import { mdiKeyOutline, mdiLogout } from '@mdi/js'
 import { useSessionStore } from '@/stores/session'
 
+const emit = defineEmits<{ connections: [] }>()
 const session = useSessionStore()
 const label = computed(() => session.me?.name || session.me?.email || 'Account')
 const initials = computed(() =>
@@ -26,6 +27,10 @@ const initials = computed(() =>
         <span v-if="session.me.email && session.me.email !== label" class="mail">{{ session.me.email }}</span>
         <span class="role" :class="{ admin: session.isAdmin }">{{ session.isAdmin ? 'Administrator' : 'User' }}</span>
       </div>
+      <button v-if="session.me.features.mcp" type="button" class="item" @click="emit('connections')">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="mdiKeyOutline" /></svg>
+        Connections
+      </button>
       <button type="button" class="item" @click="session.signOut()">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="mdiLogout" /></svg>
         Sign out

@@ -24,6 +24,7 @@ import LiveAutoRules from '@/components/frk/LiveAutoRules.vue'
 import LiveCaseDialog from '@/components/frk/LiveCaseDialog.vue'
 import LiveCaseList from '@/components/frk/LiveCaseList.vue'
 import LiveCaseTimeline from '@/components/frk/LiveCaseTimeline.vue'
+import LiveConnections from '@/components/frk/LiveConnections.vue'
 import LivePalette from '@/components/frk/LivePalette.vue'
 import LiveTagDialog from '@/components/frk/LiveTagDialog.vue'
 import LiveTagManager from '@/components/frk/LiveTagManager.vue'
@@ -79,6 +80,7 @@ const exportDialog = ref<InstanceType<typeof LiveExportDialog>>()
 const caseDialog = ref<InstanceType<typeof LiveCaseDialog>>()
 const caseTimeline = ref<InstanceType<typeof LiveCaseTimeline>>()
 const autoRules = ref<InstanceType<typeof LiveAutoRules>>()
+const connections = ref<InstanceType<typeof LiveConnections>>()
 const palette = ref<InstanceType<typeof LivePalette>>()
 const tagNote = ref<{ text: string; id: number | null } | null>(null)
 let lensTimer = 0
@@ -627,7 +629,7 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
         <button type="button" class="tool" :aria-label="`Theme: ${mode}. Press to change.`" :title="`Theme: ${mode}`" @click="cycle">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="themeIcon" /></svg>
         </button>
-        <FrkUserMenu />
+        <FrkUserMenu @connections="connections?.show()" />
       </div>
     </header>
 
@@ -827,6 +829,7 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
         <LiveShelf v-else @jump="jumpTo" />
       </main>
     </div>
+    <LiveConnections ref="connections" :lenses="lensList" :folders="mail.sorted.value" :cases="caseState.cases.value" :bundles="bundleState.bundles.value" />
   </div>
 </template>
 
