@@ -46,6 +46,8 @@ type Deps struct {
 	Rules api.AutoRuleService
 	// Tokens are the access tokens of the MCP endpoint. Nil leaves the endpoints out.
 	Tokens api.TokenService
+	// MCP is the MCP endpoint, served at /mcp. Nil leaves it out.
+	MCP http.Handler
 	// MCPURL and Features go to the API (the token form, and what the interface shows).
 	MCPURL   string
 	Features api.Features
@@ -106,6 +108,10 @@ func NewHandler(d Deps) http.Handler {
 		d.Auth.Routes(mux, wrap)
 	}
 
+	if d.MCP != nil {
+		mux.Handle("/mcp", d.MCP)
+	}
+
 	// Whatever is left under the server's own prefixes does not exist. Without these the app's page would answer it.
 	mux.HandleFunc("/api/", notFound)
 	mux.HandleFunc("/auth/", notFound)
@@ -132,4 +138,20 @@ func NewHandler(d Deps) http.Handler {
 	h = SecurityHeaders(d.HSTS)(h)
 	h = WithRequestID(h)
 	return otelhttp.NewHandler(h, "http", otelhttp.WithTracerProvider(d.Telemetry.Provider))
+}
+
+// NewMCPHandler serves the MCP endpoint alone, for a listener that only the internal network reaches (G-34): /mcp and a probe.
+// The endpoint has its own rate limit per token and its own authentication, so nothing else is in front of it.
+func NewMCPHandler(log *slog.Logger, mcp http.Handler) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte("ok\n"))
+	})
+	mux.Handle("/mcp", mcp)
+	var h http.Handler = mux
+	h = AccessLog(log)(h)
+	h = Recover(log)(h)
+	h = SecurityHeaders(false)(h)
+	return WithRequestID(h)
 }

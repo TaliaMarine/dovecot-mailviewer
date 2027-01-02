@@ -27,6 +27,7 @@ import (
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/imgproxy"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/jobs"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/mailbox"
+	"github.com/TaliaMarine/dovecot-mailviewer/internal/mcpserver"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/search"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/store"
 	"github.com/TaliaMarine/dovecot-mailviewer/internal/store/db"
@@ -222,6 +223,8 @@ func serve() error {
 	var caseSvc api.CaseService
 	var tokenSvc *tokens.Service // nil unless the MCP endpoint is on
 	var tokenAPI api.TokenService
+	var mcpExports *syncer.Exports
+	var mcpHandler http.Handler
 	var ruleSvc api.AutoRuleService
 	var exportSvc api.ExportService
 	var noteSvc api.NoteService
@@ -283,6 +286,7 @@ func serve() error {
 			}
 			if authSvc != nil {
 				exportSvc = ex
+				mcpExports = ex
 			}
 		}
 	}
@@ -319,6 +323,14 @@ func serve() error {
 		if cfg.MCPEnabled {
 			tokenSvc = tokens.New(pool, tokens.Config{MaxLifetime: time.Duration(cfg.MCPTokenMaxDays) * 24 * time.Hour, AllowNoExpiry: cfg.MCPTokenNoExpiry})
 			tokenAPI = tokenSvc
+			if mailSvc != nil && cfg.HasRole(config.RoleAPI) {
+				md := mcpserver.Deps{Tokens: tokenSvc, Search: ss, Mail: mailSvc, Extractor: extract.New(cfg.PdfToText), Audit: authSvc.Audit, Log: log, Version: version,
+					ClientIP: func(r *http.Request) string { return httpx.ClientIP(r, proxies) }}
+				if mcpExports != nil {
+					md.Exports = mcpExports
+				}
+				mcpHandler = mcpserver.New(md)
+			}
 		}
 		correspondentSvc, shelfSvc = ss, ss
 	}
@@ -334,6 +346,11 @@ func serve() error {
 		}
 	}
 
+	// /mcp is served on the web address, or on a listener of its own that can be kept off the public address (G-34).
+	var mainMCP http.Handler
+	if cfg.MCPAddr == "" {
+		mainMCP = mcpHandler
+	}
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: httpx.NewHandler(httpx.Deps{
@@ -350,6 +367,7 @@ func serve() error {
 			Tags:           tagSvc,
 			Cases:          caseSvc,
 			Tokens:         tokenAPI,
+			MCP:            mainMCP,
 			MCPURL:         cfg.MCPURL,
 			Features:       api.Features{MCP: cfg.MCPEnabled},
 			Rules:          ruleSvc,
@@ -369,11 +387,19 @@ func serve() error {
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
 
-	errc := make(chan error, 1)
+	errc := make(chan error, 2)
 	go func() {
 		log.Info("listening", "addr", cfg.HTTPAddr, "roles", cfg.Roles, "version", version)
 		errc <- srv.ListenAndServe()
 	}()
+	var mcpSrv *http.Server
+	if cfg.MCPAddr != "" && mcpHandler != nil {
+		mcpSrv = &http.Server{Addr: cfg.MCPAddr, Handler: httpx.NewMCPHandler(log, mcpHandler), ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
+		go func() {
+			log.Info("listening for MCP", "addr", cfg.MCPAddr)
+			errc <- mcpSrv.ListenAndServe()
+		}()
+	}
 
 	select {
 	case err := <-errc:
@@ -383,6 +409,9 @@ func serve() error {
 	log.Info("shutting down")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	if mcpSrv != nil {
+		_ = mcpSrv.Shutdown(shutdownCtx)
+	}
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("shutdown: %w", err)
 	}
