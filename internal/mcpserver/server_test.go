@@ -436,3 +436,32 @@ func TestATokenIsRateLimited(t *testing.T) {
 		t.Fatal("more than the rate limit in a minute is refused")
 	}
 }
+
+// A plain HTTP client (curl) can call the endpoint with only the bearer: the snippets in the token form rely on this.
+func TestAPlainHTTPClientNeedsOnlyTheBearerAndTheHeadersOfTheSpecAreAccepted(t *testing.T) {
+	e := newEnv(t, 100)
+	e.message(e.alice, "INBOX", 1, "Hello", "a@example.test", "hi", day)
+	secret := e.token(e.alice, "curl", tokens.Restrictions{}, tokens.ScopeSearch)
+	post := func(headers map[string]string) (int, string) {
+		req, _ := http.NewRequest(http.MethodPost, e.srv.URL+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"search_messages","arguments":{"query":"hello"}}}`))
+		req.Header.Set("Authorization", "Bearer "+secret)
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(b)
+	}
+	code, body := post(map[string]string{"Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
+	code2, body2 := post(map[string]string{"Content-Type": "application/json", "Accept": "application/json, text/event-stream", "Mcp-Method": "tools/call", "Mcp-Name": "search_messages"})
+	if code2 != 200 {
+		t.Fatalf("with the headers of the spec: %d %s", code2, body2)
+	}
+	if code != 200 {
+		t.Fatalf("with only the bearer: %d %s", code, body)
+	}
+}

@@ -171,3 +171,92 @@ test.describe('connections', () => {
     expect(serious(violations)).toEqual([])
   })
 })
+
+// The endpoint itself, with a token made through the API, against alice's real mailbox (Dovecot over IMAP) and the real index:
+// a client that is not a browser reads, searches and files mail, and is refused what its token does not allow.
+test.describe('the endpoint', () => {
+  const MCP = (process.env.FRK_E2E_ORIGIN ?? 'http://localhost:8080') + '/mcp'
+
+  test.beforeEach(async ({ page }) => {
+    await signInAndConnect(page, 'alice')
+    await expect
+      .poll(async () => ((await (await page.request.get('/api/v1/sync')).json()) as { indexing: boolean }).indexing, { timeout: 120_000, intervals: [1_000] })
+      .toBe(false)
+  })
+
+  async function rpc(secret: string, method: string, params: object = {}) {
+    const res = await fetch(MCP, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${secret}`, 'Mcp-Method': method },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    })
+    const text = await res.text()
+    let json: { result?: any } | null = null // eslint-disable-line @typescript-eslint/no-explicit-any
+    try {
+      json = JSON.parse(text.startsWith('event:') ? text.split('data: ')[1]! : text)
+    } catch {
+      // a refusal is plain text
+    }
+    return { status: res.status, json }
+  }
+  type ToolResult = { isError?: boolean; structuredContent?: any; content: { text: string }[] } // eslint-disable-line @typescript-eslint/no-explicit-any
+  const tool = async (secret: string, name: string, args: object) => {
+    const r = await rpc(secret, 'tools/call', { name, arguments: args })
+    return r.json!.result as ToolResult
+  }
+
+  test('a token searches and reads, and only files mail when its scope says so', async ({ page }) => {
+    const headers = { Origin: ORIGIN, 'X-CSRF-Token': await csrf(page) }
+    const make = async (name: string, scopes: string[]) => {
+      const res = await page.request.post('/api/v1/tokens', { headers, data: { name, scopes, expires_in_days: 1 } })
+      expect(res.ok()).toBeTruthy()
+      return ((await res.json()) as { secret: string }).secret
+    }
+    const reader = await make(`e2e reader ${Date.now()}`, ['mail:search', 'mail:read'])
+    const organizer = await make(`e2e organizer ${Date.now()}`, ['mail:search', 'organize:write'])
+
+    expect((await rpc('frk_pat_' + 'a'.repeat(58), 'tools/list')).status).toBe(401)
+    const list = await rpc(reader, 'tools/list')
+    expect(list.json!.result.tools.map((t: { name: string }) => t.name)).toEqual(expect.arrayContaining(['search_messages', 'get_message', 'tag_messages']))
+
+    const found = await tool(reader, 'search_messages', { query: 'subject:"Hostile HTML"', limit: 5 })
+    expect(found.isError).toBeFalsy()
+    expect(found.structuredContent.items.length).toBeGreaterThan(0)
+    expect(found.structuredContent.notice).toContain('untrusted')
+    const id = found.structuredContent.items[0].id as string
+
+    // The message is read live from the mail server, as text, between the untrusted-data markers.
+    const msg = await tool(reader, 'get_message', { id })
+    expect(msg.isError).toBeFalsy()
+    expect(msg.structuredContent.body).toMatch(/^<<<UNTRUSTED EMAIL TEXT/)
+
+    // A token without organize:write cannot file, although the tool is listed.
+    const refused = await tool(reader, 'tag_messages', { ids: [id], add: ['e2e mcp'], create_missing: true })
+    expect(refused.isError).toBe(true)
+    expect(refused.content[0]!.text).toContain('insufficient_scope')
+
+    // One with it can, and takes the whole batch back.
+    const name = `e2e/mcp ${Date.now()}`
+    const done = await tool(organizer, 'tag_messages', { ids: [id], add: [name], create_missing: true, rationale: 'an end-to-end test' })
+    expect(done.isError).toBeFalsy()
+    const change = done.structuredContent.changes[0]
+    expect(change.changed).toBe(1)
+    const seen = await tool(organizer, 'search_messages', { query: `tag:"${name}"` })
+    expect(seen.structuredContent.items).toHaveLength(1)
+    const undone = await tool(organizer, 'undo_batch', { batch_id: change.batch_id })
+    expect(undone.isError).toBeFalsy()
+    expect((await tool(organizer, 'search_messages', { query: `tag:"${name}"` })).structuredContent.items).toHaveLength(0)
+
+    // The person sees what the token did.
+    const tokens = (await (await page.request.get('/api/v1/tokens')).json()) as { tokens: { id: number; name: string }[] }
+    const mine = tokens.tokens.find((t) => t.name.startsWith('e2e organizer'))!
+    const act = (await (await page.request.get(`/api/v1/tokens/${mine.id}/activity`)).json()) as { calls: { tool: string; ok: boolean }[] }
+    expect(act.calls.map((c) => c.tool)).toEqual(expect.arrayContaining(['tag_messages', 'undo_batch']))
+
+    // Revoking stops the next call.
+    await page.request.delete(`/api/v1/tokens/${mine.id}`, { headers })
+    expect((await rpc(organizer, 'tools/list')).status).toBe(401)
+    const tags = (await (await page.request.get('/api/v1/tags')).json()) as { tags: { id: number; name: string }[] }
+    for (const t of tags.tags) if (t.name.startsWith('e2e/mcp')) await page.request.delete(`/api/v1/tags/${t.id}`, { headers })
+  })
+})
