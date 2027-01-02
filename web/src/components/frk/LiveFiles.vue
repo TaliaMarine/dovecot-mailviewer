@@ -14,7 +14,7 @@ import type { QueryChip } from '@/composables/useSearch'
 import type { Selection } from '@/composables/useTags'
 import type { Completion } from '@/search/suggest'
 import type { TypedTerm } from '@/search/terms'
-import { filesText, readState, ROOT_IDS, ROOTS, sameState, SORTS, STATE_KEYS, writeState, type FileEntry, type FileLocation, type FileRoot, type FileSort } from '@/files/state'
+import { dirLabel, filesText, readState, ROOT_IDS, ROOTS, sameState, SORTS, STATE_KEYS, writeState, type FileEntry, type FileLocation, type FileRoot, type FileSort } from '@/files/state'
 import LiveFilesList from './LiveFilesList.vue'
 import LiveFilesPreview from './LiveFilesPreview.vue'
 import LiveFilesTree from './LiveFilesTree.vue'
@@ -121,9 +121,9 @@ const atRoot = computed(() => f.state.value.path.length === 0)
 const crumbs = computed(() => {
   const s = f.state.value
   const out = [{ text: ROOTS.find((r) => r.id === s.root)!.label, path: [] as string[], last: s.path.length === 0 }]
-  s.path.forEach((_, i) => {
+  s.path.forEach((name, i) => {
     const at = s.path.slice(0, i + 1)
-    out.push({ text: f.where.value.split(' / ')[i] ?? at[i]!, path: at, last: i === s.path.length - 1 })
+    out.push({ text: dirLabel(s.root, { name, title: f.titleOf(at) ?? '', path: at, pseudo: false }), path: at, last: i === s.path.length - 1 })
   })
   return out
 })

@@ -27,13 +27,6 @@ const KIND_WORD: Record<FileEntry['kind'], string> = { image: 'Image', pdf: 'PDF
 const day = (iso: string) => new Date(iso).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' })
 const sender = (it: FileEntry) => it.latest.from.name || it.latest.from.address || 'unknown sender'
 const sentWord = (n: number) => (n === 1 ? 'once' : `${n} times`)
-/** What a screen reader says for one file: everything the row shows, in a sentence. */
-const describeFile = (it: FileEntry) =>
-  [
-    it.filename || '(no name)', KIND_WORD[it.kind], sizeText(it.size_bytes), `from ${sender(it)}`, day(it.last_at),
-    it.labels.length ? `labelled ${it.labels.join(', ')}` : 'no label', `sent ${sentWord(it.copies)}`,
-  ].join(', ')
-
 const fmt = (n: number) => n.toLocaleString('en')
 
 async function focusSha(sha: string) {
@@ -108,10 +101,10 @@ function onKey(e: KeyboardEvent) {
     <nav v-if="f.children.value.length" class="dirs" :aria-label="`Directories in ${f.where.value}`">
       <ul>
         <li v-for="d in f.children.value" :key="d.path.join('/')">
-          <button type="button" class="dir" :class="{ dim: d.files === 0 }" :aria-label="`${dirLabel(root, d)}, ${filesText(d.files)}`" @click="emit('open', d.path)">
+          <button type="button" class="dir" :class="{ dim: d.files === 0 }" @click="emit('open', d.path)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="mdiFolderOutline" /></svg>
-            <span class="dname" aria-hidden="true">{{ dirLabel(root, d) }}</span>
-            <span class="n tnum" aria-hidden="true">{{ fmt(d.files) }}</span>
+            <span class="dname">{{ dirLabel(root, d) }}</span>
+            <span class="n tnum">{{ fmt(d.files) }}<span class="sr-only">{{ d.files === 1 ? ' file' : ' files' }}</span></span>
           </button>
         </li>
       </ul>
@@ -159,24 +152,25 @@ function onKey(e: KeyboardEvent) {
         :class="{ on: chosen.has(it.sha256), open: f.state.value.file === it.sha256 }"
         :data-sha="it.sha256"
         :aria-selected="chosen.has(it.sha256)"
-        :aria-label="describeFile(it)"
         :tabindex="it.sha256 === active ? 0 : -1"
         @click="click($event, it)"
         @focus="f.setFocus(it.sha256)"
       >
         <svg class="kind" viewBox="0 0 24 24" aria-hidden="true"><path :d="KIND_ICONS[it.kind]" /></svg>
-        <span class="c-name" aria-hidden="true">
+        <span class="c-name">
           <span class="fname" dir="auto">{{ it.filename || '(no name)' }}</span>
           <span v-if="view === 'grid'" class="sub">{{ sizeText(it.size_bytes) }} · {{ it.ext ? `.${it.ext}` : KIND_WORD[it.kind] }}</span>
         </span>
-        <span class="c-labels" aria-hidden="true">
+        <span class="sr-only">{{ KIND_WORD[it.kind] }}</span>
+        <span class="c-labels">
+          <span class="sr-only">{{ it.labels.length ? 'labelled ' : 'no label' }}</span>
           <span v-for="l in it.labels.slice(0, 3)" :key="l" class="chip">{{ l }}</span>
-          <span v-if="it.labels.length > 3" class="chip more">+{{ it.labels.length - 3 }}</span>
+          <span v-if="it.labels.length > 3" class="chip more">+{{ it.labels.length - 3 }}<span class="sr-only">{{ ' more' }}</span></span>
         </span>
-        <span v-if="view === 'list'" class="c-size tnum" aria-hidden="true">{{ sizeText(it.size_bytes) }}</span>
-        <span v-if="view === 'list'" class="c-from" aria-hidden="true">{{ sender(it) }}</span>
-        <span v-if="view === 'list'" class="c-date tnum" aria-hidden="true">{{ day(it.last_at) }}</span>
-        <span class="c-sent tnum" aria-hidden="true">{{ it.copies > 1 ? `×${it.copies}` : '' }}</span>
+        <span v-if="view === 'list'" class="c-size tnum">{{ sizeText(it.size_bytes) }}</span>
+        <span v-if="view === 'list'" class="c-from"><span class="sr-only">{{ 'from ' }}</span>{{ sender(it) }}</span>
+        <span v-if="view === 'list'" class="c-date tnum">{{ day(it.last_at) }}</span>
+        <span class="c-sent tnum"><span aria-hidden="true">{{ it.copies > 1 ? `×${it.copies}` : '' }}</span><span class="sr-only">{{ `sent ${sentWord(it.copies)}` }}</span></span>
       </li>
     </ul>
     <div v-if="f.next.value" class="more">
@@ -432,6 +426,21 @@ function onKey(e: KeyboardEvent) {
   }
   .c-from {
     display: none;
+  }
+}
+@media (max-width: 600px) {
+  .colhead,
+  .files.list .file {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .c-labels,
+  .c-size,
+  .colhead .c-labels,
+  .colhead .c-size {
+    display: none;
+  }
+  .files.list .file {
+    min-height: 44px;
   }
 }
 </style>

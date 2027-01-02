@@ -14,6 +14,8 @@ async function tree(state = blankState(), dirs?: Record<string, FileDir[]>) {
   return { w, f, calls }
 }
 const items = (w: Awaited<ReturnType<typeof tree>>['w']) => w.findAll('[role="treeitem"]')
+/** What a row says: its name and its count with the word for it. */
+const says = (row: ReturnType<typeof items>[number]) => `${row.find('.name').text()} ${row.find('.n').text()}`
 
 describe('the tree', () => {
   it('is an ARIA tree whose items say their level, place, state and count', async () => {
@@ -21,10 +23,10 @@ describe('the tree', () => {
     expect(w.find('[role="tree"]').attributes('aria-label')).toBe('Labels directories')
     const clients = items(w)[0]!
     expect(clients.attributes()).toMatchObject({ 'aria-level': '1', 'aria-setsize': '3', 'aria-posinset': '1', 'aria-expanded': 'true', 'aria-selected': 'true' })
-    expect(clients.attributes('aria-label')).toBe('Clients, 9 files, open')
-    const globex = items(w).find((i) => i.attributes('aria-label')?.startsWith('Globex'))!
+    expect(says(clients)).toBe('Clients 9 files')
+    const globex = items(w).find((i) => i.find('.name').text() === 'Globex')!
     expect(globex.attributes('aria-level')).toBe('2')
-    expect(globex.attributes('aria-label')).toBe('Globex, no files in this scope')
+    expect(says(globex)).toBe('Globex 0 files')
     expect(globex.classes()).toContain('dim')
     expect(globex.attributes('aria-expanded')).toBeUndefined()
     // The pseudo directory comes last, apart.
@@ -33,10 +35,10 @@ describe('the tree', () => {
 
   it('has one row in the tab order, the open directory, and moves it with the arrows', async () => {
     const { w } = await tree({ ...blankState(), path: ['Clients'] })
-    expect(items(w).filter((i) => i.attributes('tabindex') === '0').map((i) => i.attributes('aria-label'))).toEqual(['Clients, 9 files, open'])
+    expect(items(w).filter((i) => i.attributes('tabindex') === '0').map(says)).toEqual(['Clients 9 files'])
     await items(w)[0]!.trigger('keydown', { key: 'ArrowDown' })
     await flushPromises()
-    expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^Acme/)
+    expect(document.activeElement?.textContent).toMatch(/^Acme/)
     expect(items(w).filter((i) => i.attributes('tabindex') === '0')).toHaveLength(1)
     w.unmount()
   })
@@ -90,6 +92,6 @@ describe('the tree', () => {
     await f.init({ ...blankState(), root: 'type', path: ['pdf'] })
     const w = mount(LiveFilesTree, { props: { f } })
     await flushPromises()
-    expect(items(w).map((i) => i.attributes('aria-label'))).toEqual(['PDFs, 3 files, open', '.pdf, 3 files'])
+    expect(items(w).map(says)).toEqual(['PDFs 3 files', '.pdf 3 files'])
   })
 })

@@ -16,13 +16,19 @@ async function list(items = [file('a', {}, 1), file('b', { labels: [], copies: 1
 const options = (w: Awaited<ReturnType<typeof list>>['w']) => w.findAll('[role="option"]')
 
 describe('the files', () => {
-  it('is a multi-select listbox whose options say everything a row shows', async () => {
+  it('is a multi-select listbox whose options are named by what the row shows, with the words a screen reader needs', async () => {
     const { w } = await list()
     const box = w.find('[role="listbox"]')
     expect(box.attributes('aria-multiselectable')).toBe('true')
     expect(box.attributes('aria-label')).toBe('Files in Clients')
-    expect(options(w)[0]!.attributes('aria-label')).toBe('a.pdf, PDF, 2 KB, from Jan Peeters, Mar 14, 2025, labelled Clients/Acme, sent 3 times')
-    expect(options(w)[1]!.attributes('aria-label')).toBe('b.pdf, PDF, 2 KB, from Jan Peeters, Mar 14, 2025, no label, sent once')
+    const first = options(w)[0]!.text()
+    for (const part of ['a.pdf', 'PDF', 'labelled Clients/Acme', '2 KB', 'from Jan Peeters', 'Mar 14, 2025', 'sent 3 times']) expect(first, part).toContain(part)
+    const second = options(w)[1]!.text()
+    expect(second).toContain('no label')
+    expect(second).toContain('sent once')
+    expect(first).not.toContain('sent once')
+    // Nothing is named by an aria-label that could disagree with what is on screen.
+    expect(options(w)[0]!.attributes('aria-label')).toBeUndefined()
   })
 
   it('shows the labels as chips, the size, the sender, the date and how often it was sent', async () => {
@@ -30,10 +36,10 @@ describe('the files', () => {
     const row = options(w)[0]!
     expect(row.find('.chip').text()).toBe('Clients/Acme')
     expect(row.find('.c-size').text()).toBe('2 KB')
-    expect(row.find('.c-from').text()).toBe('Jan Peeters')
+    expect(row.find('.c-from').text()).toBe('from Jan Peeters')
     expect(row.find('.c-date').text()).toBe('Mar 14, 2025')
-    expect(row.find('.c-sent').text()).toBe('×3')
-    expect(options(w)[1]!.find('.c-sent').text()).toBe('')
+    expect(row.find('.c-sent [aria-hidden]').text()).toBe('×3')
+    expect(options(w)[1]!.find('.c-sent [aria-hidden]').text()).toBe('')
   })
 
   it('has one option in the tab order', async () => {
@@ -97,7 +103,7 @@ describe('the files', () => {
   it('lists the directories of the open one, and dims those the scope left empty', async () => {
     const { w } = await list(undefined, { ...blankState(), path: ['Clients'] })
     const dirs = w.findAll('.dir')
-    expect(dirs.map((d) => d.attributes('aria-label'))).toEqual(['Acme, 6 files', 'Globex, 0 files'])
+    expect(dirs.map((d) => `${d.find('.dname').text()} ${d.find('.n').text()}`)).toEqual(['Acme 6 files', 'Globex 0 files'])
     expect(dirs[1]!.classes()).toContain('dim')
     await dirs[0]!.trigger('click')
     expect(w.emitted('open')).toEqual([[['Clients', 'Acme']]])

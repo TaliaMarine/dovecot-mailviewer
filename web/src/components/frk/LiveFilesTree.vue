@@ -5,7 +5,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { mdiChevronDown, mdiChevronRight, mdiFolderOpenOutline, mdiFolderOutline } from '@mdi/js'
 import { describe } from '@/api/problems'
 import type { Files } from '@/composables/useFiles'
-import { dirLabel, filesText, pathKey, ROOTS, rootLabel, type FileRoot } from '@/files/state'
+import { dirLabel, pathKey, ROOTS, rootLabel, type FileRoot } from '@/files/state'
 import { treeKey } from '@/files/treeKeys'
 
 const props = defineProps<{ f: Files }>()
@@ -25,8 +25,6 @@ const tree = ref<HTMLElement>()
 
 const fmt = (n: number) => n.toLocaleString('en')
 const nameOf = (r: (typeof rows.value)[number]) => dirLabel(root.value, r.dir)
-const labelOf = (r: (typeof rows.value)[number]) =>
-  `${nameOf(r)}, ${r.dir.files === 0 ? 'no files in this scope' : filesText(r.dir.files)}${r.expandable ? (r.expanded ? ', open' : ', closed') : ''}`
 /** A label tree with no label in it: only the files that carry none, or nothing at all. */
 const emptyLabels = computed(() => root.value === 'label' && props.f.rootLoaded.value && !(props.f.nodes.value['']?.dirs ?? []).some((d) => !d.pseudo))
 const firstLoad = computed(() => !props.f.rootLoaded.value && !props.f.treeError.value)
@@ -91,7 +89,6 @@ watch(root, () => (focused.value = null))
         :aria-posinset="r.pos"
         :aria-expanded="r.expandable ? r.expanded : undefined"
         :aria-selected="r.key === current"
-        :aria-label="labelOf(r)"
         :tabindex="r.key === focusKey ? 0 : -1"
         :style="{ paddingLeft: `${4 + (r.level - 1) * 14}px` }"
         @click="click(r)"
@@ -101,8 +98,8 @@ watch(root, () => (focused.value = null))
           <svg v-if="r.expandable" viewBox="0 0 24 24"><path :d="r.expanded ? mdiChevronDown : mdiChevronRight" /></svg>
         </span>
         <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path :d="r.key === current ? mdiFolderOpenOutline : mdiFolderOutline" /></svg>
-        <span class="name" aria-hidden="true">{{ nameOf(r) }}</span>
-        <span class="n tnum" aria-hidden="true">{{ fmt(r.dir.files) }}</span>
+        <span class="name">{{ nameOf(r) }}</span>
+        <span class="n tnum">{{ fmt(r.dir.files) }}<span class="sr-only">{{ r.dir.files === 1 ? ' file' : ' files' }}</span></span>
       </li>
     </ul>
     <p v-if="!rows.length && f.rootLoaded.value && !emptyLabels" class="msg">Nothing here has a file yet.</p>
