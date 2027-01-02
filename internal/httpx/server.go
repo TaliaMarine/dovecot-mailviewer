@@ -63,6 +63,8 @@ type Deps struct {
 	Correspondents api.CorrespondentService
 	// Shelf lists every attachment, deduplicated by hash. Nil leaves the endpoints out.
 	Shelf api.ShelfService
+	// Files is the file browser: a virtual file system over the attachments. Nil leaves the endpoints out.
+	Files api.FilesService
 	// Limiter throttles requests per client address. Nil disables it.
 	Limiter *Limiter
 	// AuthLimiter is the stricter limit on the sign-in endpoints. Nil disables it.
@@ -99,7 +101,7 @@ func NewHandler(d Deps) http.Handler {
 	})
 	mux.Handle("GET /metrics", promhttp.HandlerFor(d.Telemetry.Registry, promhttp.HandlerOpts{}))
 
-	api.New(mux, d.Build, api.Options{Auth: d.Auth, Mail: d.Mail, Sync: d.Sync, Search: d.Search, Ignore: d.Ignore, Lenses: d.Lenses, Tags: d.Tags, Cases: d.Cases, Rules: d.Rules, Tokens: d.Tokens, MCPURL: d.MCPURL, Features: d.Features, Exports: d.Exports, Notes: d.Notes, Read: d.Read, Bundles: d.Bundles, Correspondents: d.Correspondents, Shelf: d.Shelf, Log: d.Log})
+	api.New(mux, d.Build, api.Options{Auth: d.Auth, Mail: d.Mail, Sync: d.Sync, Search: d.Search, Ignore: d.Ignore, Lenses: d.Lenses, Tags: d.Tags, Cases: d.Cases, Rules: d.Rules, Tokens: d.Tokens, MCPURL: d.MCPURL, Features: d.Features, Exports: d.Exports, Notes: d.Notes, Read: d.Read, Bundles: d.Bundles, Correspondents: d.Correspondents, Shelf: d.Shelf, Files: d.Files, Log: d.Log})
 	if d.Auth != nil {
 		var wrap func(http.Handler) http.Handler
 		if d.AuthLimiter != nil {

@@ -69,6 +69,8 @@ type Options struct {
 	Correspondents CorrespondentService
 	// Shelf lists every attachment, deduplicated by hash. Nil leaves the endpoints out.
 	Shelf ShelfService
+	// Files is the file browser: a virtual file system over the attachments. Nil leaves the endpoints out.
+	Files FilesService
 	Log   *slog.Logger
 	// MailDocOnly registers the mailbox operations without a service, only so they appear in the document.
 	MailDocOnly bool
@@ -207,6 +209,9 @@ func New(mux *http.ServeMux, b Build, opt Options) huma.API {
 	}
 	if opt.Shelf != nil || opt.MailDocOnly {
 		registerShelf(api, opt.Shelf, log)
+	}
+	if opt.Files != nil || opt.MailDocOnly {
+		registerFiles(api, opt.Files, log)
 	}
 
 	return api
