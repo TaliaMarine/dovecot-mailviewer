@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.2.0](https://github.com/TaliaMarine/dovecot-mailviewer/compare/v1.1.3...v1.2.0) (2027-01-02)
+
+
+### Features
+
+* **chart:** the MCP port and its own Service; docs for the MCP endpoint and decisions MCP-1 to MCP-6 ([9c134eb](https://github.com/TaliaMarine/dovecot-mailviewer/commit/9c134eb9ba731e5468c66e1a86eacaec64ecdcca))
+* **mcp:** the MCP endpoint: search, read, attachments, tags, cases and exports for an access token ([29406e2](https://github.com/TaliaMarine/dovecot-mailviewer/commit/29406e228fbe0da9c2413b7693431439ac38e64a))
+* **search:** agent calls: restrictions and the closed Ignored view in the planner's one choke point; provenance on bulk changes; deeper tag names ([8aeafb6](https://github.com/TaliaMarine/dovecot-mailviewer/commit/8aeafb6fecf14b93ceab84141c917520bed63e82))
+* **tokens:** personal access tokens for the MCP endpoint: secrets, scopes, restrictions, activity, and the /tokens API ([f137716](https://github.com/TaliaMarine/dovecot-mailviewer/commit/f1377167860f17203faf3d90e2084476a9e56782))
+* **web:** a composable for access tokens, and the wording that describes them ([c98ed14](https://github.com/TaliaMarine/dovecot-mailviewer/commit/c98ed14c9f753ff44b7ca77ff428426f256ff91b))
+* **web:** Settings → Connections: make, edit, rotate and revoke access tokens, with the secret shown once ([628c261](https://github.com/TaliaMarine/dovecot-mailviewer/commit/628c26103993faa8e9253b3fbd6c43f6fd47b37c))
+
+
+### Bug Fixes
+
+* **web:** a token's form fields are named by their labels alone, and a lifetime counts to the nearest day ([9bdc74c](https://github.com/TaliaMarine/dovecot-mailviewer/commit/9bdc74c916f5e33b13782c49fa056401f5f71185))
+
 ## [1.1.3](https://github.com/TaliaMarine/dovecot-mailviewer/compare/v1.1.2...v1.1.3) (2027-01-01)
 
 
