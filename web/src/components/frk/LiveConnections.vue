@@ -18,6 +18,8 @@ const props = defineProps<{
   bundles?: readonly { name: string }[]
 }>()
 
+const emit = defineEmits<{ help: [page: string] }>()
+
 const tokens = useTokens()
 const dialog = ref<HTMLDialogElement>()
 const secret = ref<InstanceType<typeof LiveTokenSecret>>()
@@ -142,6 +144,7 @@ defineExpose({ show })
     <template v-if="panel === 'list'">
       <div class="bar">
         <h3 ref="heading" tabindex="-1">Access tokens</h3>
+        <button type="button" class="link" @click="emit('help', 'ai-agents')">How do I use a token with an AI?</button>
         <span class="spacer" />
         <button type="button" class="btn primary" :disabled="!tokens.options.value?.enabled" @click="go('create')">Make a token…</button>
         <template v-if="live.length">
@@ -262,6 +265,20 @@ h3:focus-visible {
   align-items: center;
   gap: 8px;
   margin: 12px 0 8px;
+}
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--frk-registered);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.link:focus-visible {
+  outline: 2px solid var(--frk-registered);
+  outline-offset: 2px;
 }
 .message {
   margin: 8px 0 0;

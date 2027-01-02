@@ -21,6 +21,8 @@ RUN npm install --global --no-fund --no-audit pnpm@9.12.0
 WORKDIR /src/web
 COPY web/package.json web/pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
+# The in-app Help is the Markdown of docs/help, read at build time from beside web/ (web/src/help/pages.ts).
+COPY docs/help /src/docs/help
 COPY web/ ./
 # Type check (and the guard that keeps TypeScript on 6.x), then the production build.
 RUN pnpm build

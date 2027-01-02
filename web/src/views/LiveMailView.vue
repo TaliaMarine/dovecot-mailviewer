@@ -5,7 +5,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { useDisplay } from 'vuetify'
 import { useRoute, useRouter } from 'vue-router'
 import { useStorage } from '@vueuse/core'
-import { mdiFormatAlignJustify, mdiFormatListText, mdiMenu, mdiThemeLightDark, mdiWeatherNight, mdiWhiteBalanceSunny, mdiRefresh } from '@mdi/js'
+import { mdiFormatAlignJustify, mdiFormatListText, mdiHelpCircleOutline, mdiMenu, mdiThemeLightDark, mdiWeatherNight, mdiWhiteBalanceSunny, mdiRefresh } from '@mdi/js'
 import FrkMessageList from '@/components/frk/FrkMessageList.vue'
 import FrkResizer from '@/components/frk/FrkResizer.vue'
 import FrkUserMenu from '@/components/frk/FrkUserMenu.vue'
@@ -15,6 +15,8 @@ import LiveLensList from '@/components/frk/LiveLensList.vue'
 import LiveCorrespondents from '@/components/frk/LiveCorrespondents.vue'
 import LiveShelf from '@/components/frk/LiveShelf.vue'
 import LiveViewNav, { type Place } from '@/components/frk/LiveViewNav.vue'
+import LiveHelp from '@/components/frk/LiveHelp.vue'
+import { SEARCH_ERRORS_ANCHOR } from '@/help/pages'
 import LiveExportDialog from '@/components/frk/LiveExportDialog.vue'
 import LiveExportList from '@/components/frk/LiveExportList.vue'
 import LiveNote from '@/components/frk/LiveNote.vue'
@@ -82,6 +84,7 @@ const caseTimeline = ref<InstanceType<typeof LiveCaseTimeline>>()
 const autoRules = ref<InstanceType<typeof LiveAutoRules>>()
 const connections = ref<InstanceType<typeof LiveConnections>>()
 const palette = ref<InstanceType<typeof LivePalette>>()
+const help = ref<InstanceType<typeof LiveHelp>>()
 const tagNote = ref<{ text: string; id: number | null } | null>(null)
 let lensTimer = 0
 const ruleDialog = ref<InstanceType<typeof LiveRuleDialog>>()
@@ -487,6 +490,23 @@ function move(delta: number) {
   void choose(rows[next]!.id)
 }
 
+/** Opens Help (the `?` button and key, the error under the search box, Connections). The address keeps the page: `?help=search`. */
+function openHelp(page?: string, anchor = '') {
+  void help.value?.show(page, anchor)
+}
+function helpPage(id: string) {
+  void router.replace({ query: { ...route.query, help: id } })
+}
+function helpClosed() {
+  const rest = { ...route.query }
+  delete rest.help
+  void router.replace({ query: rest })
+}
+/** "Try it" on an example in Help: the search is run in the mail view. */
+function helpTry(q: string) {
+  void searchFrom(q)
+}
+
 function inField(e: KeyboardEvent): boolean {
   const t = e.target as HTMLElement | null
   return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable || t.getAttribute('role') === 'separator')
@@ -496,6 +516,11 @@ function onKey(e: KeyboardEvent) {
   if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
     e.preventDefault()
     openPalette()
+    return
+  }
+  if (e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey && !inField(e) && !document.querySelector('dialog[open]')) {
+    e.preventDefault()
+    openHelp()
     return
   }
   if (e.metaKey || e.ctrlKey || e.altKey || inField(e) || view.value !== 'mail') return
@@ -541,6 +566,7 @@ function onKey(e: KeyboardEvent) {
 
 onMounted(async () => {
   window.addEventListener('keydown', onKey)
+  if (typeof route.query.help === 'string') openHelp(route.query.help)
   await mail.loadMailboxes()
   if (mail.connectNeeded.value) return
   const wanted = typeof route.query.f === 'string' ? route.query.f : ''
@@ -624,7 +650,11 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
         :suggest="suggestForBox"
         @submit="runSearch"
         @clear="clearSearch"
+        @help="openHelp('search', SEARCH_ERRORS_ANCHOR)"
       />
+      <button type="button" class="tool" aria-label="Help" aria-keyshortcuts="?" title="Help (?)" @click="openHelp()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="mdiHelpCircleOutline" /></svg>
+      </button>
       <div class="tools">
         <button type="button" class="tool" :aria-label="`Theme: ${mode}. Press to change.`" :title="`Theme: ${mode}`" @click="cycle">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="themeIcon" /></svg>
@@ -829,7 +859,8 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
         <LiveShelf v-else @jump="jumpTo" />
       </main>
     </div>
-    <LiveConnections ref="connections" :lenses="lensList" :folders="mail.sorted.value" :cases="caseState.cases.value" :bundles="bundleState.bundles.value" />
+    <LiveConnections ref="connections" :lenses="lensList" :folders="mail.sorted.value" :cases="caseState.cases.value" :bundles="bundleState.bundles.value" @help="(page: string) => openHelp(page)" />
+    <LiveHelp ref="help" @page="helpPage" @close="helpClosed" @try="helpTry" />
   </div>
 </template>
 

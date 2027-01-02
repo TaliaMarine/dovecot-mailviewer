@@ -5,9 +5,12 @@ on:
     branches:
       - "**"
       - "!release-please--**"
-    paths-ignore:
-      - '**.md'
-      - '.release-please-manifest.json'
+    # Markdown alone does not need a run, except the help guides: they are built into the app and every example in them is tested.
+    paths:
+      - '**'
+      - '!**.md'
+      - '!.release-please-manifest.json'
+      - 'docs/help/**'
   pull_request:
 
 permissions:

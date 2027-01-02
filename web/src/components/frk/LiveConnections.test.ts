@@ -65,6 +65,13 @@ describe('Connections', () => {
     w.unmount()
   })
 
+  it('points to the help page on using a token with an AI', async () => {
+    const { w } = await open({ tokens: [] })
+    await button(w, 'How do I use a token with an AI?').trigger('click')
+    expect(w.emitted('help')).toEqual([['ai-agents']])
+    w.unmount()
+  })
+
   it('lists a token with its scopes, its limits in words, when it was used, and how long it lasts', async () => {
     const lastUsed = new Date(Date.now() - 5 * 60_000).toISOString()
     const { w } = await open({
