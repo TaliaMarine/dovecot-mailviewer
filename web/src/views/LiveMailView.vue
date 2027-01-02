@@ -13,6 +13,7 @@ import LiveFacetRail from '@/components/frk/LiveFacetRail.vue'
 import LiveLensDialog from '@/components/frk/LiveLensDialog.vue'
 import LiveLensList from '@/components/frk/LiveLensList.vue'
 import LiveCorrespondents from '@/components/frk/LiveCorrespondents.vue'
+import LiveFiles from '@/components/frk/LiveFiles.vue'
 import LiveShelf from '@/components/frk/LiveShelf.vue'
 import LiveViewNav, { type Place } from '@/components/frk/LiveViewNav.vue'
 import LiveHelp from '@/components/frk/LiveHelp.vue'
@@ -85,6 +86,7 @@ const autoRules = ref<InstanceType<typeof LiveAutoRules>>()
 const connections = ref<InstanceType<typeof LiveConnections>>()
 const palette = ref<InstanceType<typeof LivePalette>>()
 const help = ref<InstanceType<typeof LiveHelp>>()
+const filesPlace = ref<InstanceType<typeof LiveFiles>>()
 const tagNote = ref<{ text: string; id: number | null } | null>(null)
 let lensTimer = 0
 const ruleDialog = ref<InstanceType<typeof LiveRuleDialog>>()
@@ -107,8 +109,8 @@ const sidebarOpen = useStorage('frk.sidebar.open', true)
 const sidebarOverlay = ref(false)
 const readerOpen = ref(false) // full-screen reader on phones
 
-/** Which place the main area shows: the mail, the people in it, or its attachments. It lives in the address (`v`). */
-const view = ref<Place>(route.query.v === 'people' || route.query.v === 'shelf' ? route.query.v : 'mail')
+/** Which place the main area shows: the mail, the people in it, its attachments, or its files as a tree. It lives in the address (`v`). */
+const view = ref<Place>(route.query.v === 'people' || route.query.v === 'shelf' || route.query.v === 'files' ? route.query.v : 'mail')
 async function openPlace(p: Place) {
   view.value = p
   sidebarOverlay.value = false
@@ -295,6 +297,7 @@ async function tagged(b: Batch | CaseBatch) {
   tagNote.value = { text: b.drift ? `${what} ${fmtCount(Math.abs(b.drift))} ${b.drift > 0 ? 'more' : 'fewer'} matched than the preview said.` : what, id: b.id }
   window.clearTimeout(tagNoteTimer)
   tagNoteTimer = window.setTimeout(() => (tagNote.value = null), 30_000) // the undo stays possible for 24 hours in the API; the offer is for the next half minute
+  void filesPlace.value?.refresh() // the label tree of the Files place is not what it was
   if (searchActive.value) await search.run(search.query.value)
 }
 async function undoTag() {
@@ -302,6 +305,7 @@ async function undoTag() {
   if (!id) return
   const back = await tagState.undo(id)
   tagNote.value = back ? { text: 'Undone.', id: null } : null
+  if (back) void filesPlace.value?.refresh()
   if (back && searchActive.value) await search.run(search.query.value)
 }
 /** Tags were renamed, recoloured or deleted: the results and the lists show them as they are now. */
@@ -378,6 +382,11 @@ async function bundlesChanged() {
   if (searchActive.value) await search.run(search.query.value)
 }
 
+/** The conversation of a message that the Files place pointed at. */
+async function showThreadOf(id: number) {
+  search.group.value = 'messages'
+  await searchFrom(`thread:${id}`)
+}
 function showThread() {
   const id = readerThread.value
   // A conversation is listed message by message: one row for it would hide the very messages being asked for.
@@ -836,10 +845,7 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
 
         <LiveRuleDialog ref="ruleDialog" :ignore="ig" @created="ruleMade" />
         <LiveLensDialog ref="lensDialog" :lenses="lensState" />
-        <LiveTagDialog ref="tagDialog" :tags="tagState" @applied="tagged" />
         <LiveTagManager ref="tagManager" :tags="tagState" @changed="tagsChanged" />
-        <LiveExportDialog ref="exportDialog" :exports="exportState" @started="exportStarted" />
-        <LiveCaseDialog ref="caseDialog" :cases="caseState" @applied="tagged" />
         <LiveCaseTimeline ref="caseTimeline" :cases="caseState" @search="(q: string) => facet(() => search.run(q))" @export="exportQuery" @changed="organizeChanged" />
         <LiveAutoRules ref="autoRules" :rules="ruleState" :tags="tagState.tags.value" :cases="caseState.cases.value" @changed="organizeChanged" />
         <LivePalette ref="palette" :tags="tagState.tags.value.map((t) => t.name)" :cases="caseState.cases.value.map((c) => c.name)" :screen-query="searchActive ? search.query.value : ''" @command="paletteCommand" @applied="organizeChanged" />
@@ -859,9 +865,26 @@ const isRead = (r: LiveRow) => readIds.value.has(String(r.id))
       </main>
       <main v-else class="main">
         <LiveCorrespondents v-if="view === 'people'" @search="searchFrom" />
+        <LiveFiles
+          v-else-if="view === 'files'"
+          ref="filesPlace"
+          :suggest="suggestForBox"
+          :note="tagNote"
+          @jump="jumpTo"
+          @thread="showThreadOf"
+          @label="(t) => tagDialog?.show(t)"
+          @export="(t) => exportDialog?.show({ ...t, format: 'attachments-zip' })"
+          @case="(t) => caseDialog?.show(t)"
+          @undo="undoTag"
+          @help="(page: string, anchor?: string) => openHelp(page, anchor)"
+        />
         <LiveShelf v-else @jump="jumpTo" />
       </main>
     </div>
+    <!-- The dialogs that put something on a selection are shared by the mail and the Files place. -->
+    <LiveTagDialog ref="tagDialog" :tags="tagState" @applied="tagged" />
+    <LiveExportDialog ref="exportDialog" :exports="exportState" @started="exportStarted" />
+    <LiveCaseDialog ref="caseDialog" :cases="caseState" @applied="tagged" />
     <LiveConnections ref="connections" :lenses="lensList" :folders="mail.sorted.value" :cases="caseState.cases.value" :bundles="bundleState.bundles.value" @help="(page: string) => openHelp(page)" />
     <LiveHelp ref="help" @page="helpPage" @close="helpClosed" @try="helpTry" />
   </div>

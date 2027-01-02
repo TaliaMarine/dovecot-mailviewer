@@ -13,6 +13,9 @@ const props = defineProps<{
   busy: boolean
   /** What could finish the term being typed. Without it the box offers nothing. */
   suggest?: (term: TypedTerm) => Promise<Completion[]>
+  /** What the box is called, for a screen reader, when it is not the mail search (the Files place has a box of its own). */
+  label?: string
+  placeholder?: string
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string]; submit: []; clear: []; help: [] }>()
 
@@ -100,7 +103,7 @@ function onKey(e: KeyboardEvent) {
 </script>
 
 <template>
-  <form class="search" role="search" @submit.prevent="submit">
+  <form class="search" role="search" :aria-label="label" @submit.prevent="submit">
     <div class="field" :class="{ refused: !!error }">
       <svg class="lead" viewBox="0 0 24 24" aria-hidden="true"><path :d="mdiMagnify" /></svg>
       <input
@@ -108,14 +111,14 @@ function onKey(e: KeyboardEvent) {
         type="search"
         class="input"
         :value="modelValue"
-        aria-label="Search mail"
+        :aria-label="label ?? 'Search mail'"
         :aria-invalid="error ? 'true' : undefined"
         :aria-describedby="error ? errorId : undefined"
         :aria-busy="busy ? 'true' : undefined"
         aria-autocomplete="list"
         :aria-controls="open ? listId : undefined"
         :aria-activedescendant="activeId"
-        placeholder="Search mail: from:alice has:attachment after:2025-03-01"
+        :placeholder="placeholder ?? 'Search mail: from:alice has:attachment after:2025-03-01'"
         autocomplete="off"
         spellcheck="false"
         @input="emit('update:modelValue', ($event.target as HTMLInputElement).value)"
