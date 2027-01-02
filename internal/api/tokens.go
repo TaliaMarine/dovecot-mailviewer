@@ -103,7 +103,7 @@ type tokenCreateInput struct {
 	Body struct {
 		Name         string            `json:"name" minLength:"1" maxLength:"80"`
 		Scopes       []string          `json:"scopes" minItems:"1" maxItems:"10"`
-		Restrictions TokenRestrictions `json:"restrictions"`
+		Restrictions TokenRestrictions `json:"restrictions,omitempty"`
 		ExpiresInDay int               `json:"expires_in_days" minimum:"0" maximum:"3650" doc:"How long the token lives. 0 is no end, when the administrator allows it."`
 	}
 }

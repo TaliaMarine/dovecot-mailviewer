@@ -2876,7 +2876,6 @@ components:
       required:
         - name
         - scopes
-        - restrictions
         - expires_in_days
       type: object
     TokenCreated:

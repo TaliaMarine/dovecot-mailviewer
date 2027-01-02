@@ -2775,7 +2775,7 @@ export interface components {
              */
             expires_in_days: number;
             name: string;
-            restrictions: components["schemas"]["TokenRestrictions"];
+            restrictions?: components["schemas"]["TokenRestrictions"];
             scopes: string[] | null;
         };
         TokenCreated: {
