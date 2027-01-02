@@ -51,7 +51,7 @@ export default defineComponent({
           case 'text':
             return text(p.v, re)
           case 'code':
-            return [h('code', p.v)]
+            return [h('code', text(p.v, re))]
           case 'strong':
             return [h('strong', inline(p.c, re))]
           case 'em':
@@ -241,6 +241,7 @@ table {
 }
 th,
 td {
+  overflow-wrap: break-word;
   text-align: left;
   vertical-align: top;
   padding: 6px 10px;
@@ -283,10 +284,11 @@ th {
   top: 8px;
   right: 8px;
 }
-.examples {
+.doc .examples {
   list-style: none;
   margin: 0.8em 0;
   padding: 0;
+  overflow: hidden;
   border: 1px solid var(--frk-hairline);
   border-radius: var(--frk-radius-control);
 }

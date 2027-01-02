@@ -497,14 +497,16 @@ function openHelp(page?: string, anchor = '') {
 function helpPage(id: string) {
   void router.replace({ query: { ...route.query, help: id } })
 }
+let helpClosing: Promise<unknown> = Promise.resolve()
 function helpClosed() {
   const rest = { ...route.query }
   delete rest.help
-  void router.replace({ query: rest })
+  helpClosing = router.replace({ query: rest })
 }
-/** "Try it" on an example in Help: the search is run in the mail view. */
-function helpTry(q: string) {
-  void searchFrom(q)
+/** "Try it" on an example in Help: the search is run in the mail view, once the address has lost `?help=`. */
+async function helpTry(q: string) {
+  await helpClosing
+  await searchFrom(q)
 }
 
 function inField(e: KeyboardEvent): boolean {
@@ -523,7 +525,8 @@ function onKey(e: KeyboardEvent) {
     openHelp()
     return
   }
-  if (e.metaKey || e.ctrlKey || e.altKey || inField(e) || view.value !== 'mail') return
+  // A window that is open owns the keyboard: j, k and Esc must not act on the list behind it, or take Esc from the window.
+  if (e.metaKey || e.ctrlKey || e.altKey || inField(e) || view.value !== 'mail' || document.querySelector('dialog[open]')) return
   switch (e.key) {
     case 'j':
     case 'ArrowDown':
