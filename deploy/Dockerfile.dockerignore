@@ -8,6 +8,8 @@
 !web/package.json
 !web/pnpm-lock.yaml
 !web/
+# The in-app Help is built from these Markdown files (web/src/help/pages.ts).
+!docs/help/
 # Inside the allowed directories:
 web/node_modules
 web/dist
