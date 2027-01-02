@@ -1,5 +1,32 @@
 # Changelog
 
+## [1.3.0](https://github.com/TaliaMarine/dovecot-mailviewer/compare/v1.2.0...v1.3.0) (2027-01-02)
+
+
+### Features
+
+* **attachments:** the text of each attachment is kept on its own, searched with attachment:word, and read back through MCP and the API ([52c71ef](https://github.com/TaliaMarine/dovecot-mailviewer/commit/52c71eff57041c43519aded2230cc6d9e25215bf))
+* **files:** GET /files/dirs and GET /files ([32553b2](https://github.com/TaliaMarine/dovecot-mailviewer/commit/32553b2b16a25ff39060d42b22cb761ba64e747a))
+* **files:** the file browser's directory tree and file listing over the planner ([dfe7283](https://github.com/TaliaMarine/dovecot-mailviewer/commit/dfe72839ad89958cf412ed8743a28802c9591363))
+* **httpx:** the PDF preview host may be framed by the app, with a policy of its own ([5697f5b](https://github.com/TaliaMarine/dovecot-mailviewer/commit/5697f5b88ac56674dd86bb0c4fe5330a0257ce88))
+* **web:** a small safe Markdown reader and the Help pages built from docs/help ([4e836c6](https://github.com/TaliaMarine/dovecot-mailviewer/commit/4e836c6126c72ed1e344129b7f66a7b0961ab22f))
+* **web:** a window that is open keeps the list shortcuts to itself, Try it waits for the address, and a stack spec for Help ([d3d25d4](https://github.com/TaliaMarine/dovecot-mailviewer/commit/d3d25d4803534ef4e61e48973e5b412beed02789))
+* **web:** LiveFilePreview, one attachment shown inline, and a Preview button in the reader ([6f4accb](https://github.com/TaliaMarine/dovecot-mailviewer/commit/6f4accb0429cd10540eedd92e06d6676cfa77b11))
+* **web:** the Files place: a tree of labels, people, folders, dates or types, the files of a directory, and the open file with its message ([6b90979](https://github.com/TaliaMarine/dovecot-mailviewer/commit/6b90979e8ae0af72765522c5a363d4ef74dd7439))
+* **web:** the Help button and ? key, Search help under a refused search, and a Connections link to the AI guide ([591a727](https://github.com/TaliaMarine/dovecot-mailviewer/commit/591a727bae8f9e6c9e91e7294cc6edc3900078f1))
+* **web:** the PDF preview host, pdf.js in a frame with no origin ([b3f65bf](https://github.com/TaliaMarine/dovecot-mailviewer/commit/b3f65bfafd00b11dcbc54dd2e6d85ad4e242e6fb))
+
+
+### Bug Fixes
+
+* **e2e:** the sign-in spec names the role exactly (the Help dialog holds the word too); docs: decisions FILESUI-1 to 5 ([d553fa8](https://github.com/TaliaMarine/dovecot-mailviewer/commit/d553fa81f73b2fae3cd6c985204fcf6c27fc5b91))
+* **web:** name files and directories by what the row shows, not by an aria-label that could disagree with it, and lay the list out for a phone ([d2c73ea](https://github.com/TaliaMarine/dovecot-mailviewer/commit/d2c73ea2a7be0dbe5b000baa3c53d4a01cdde898))
+
+
+### Performance Improvements
+
+* **files:** find a directory's files in one pass, and leave out what is not read ([6228b17](https://github.com/TaliaMarine/dovecot-mailviewer/commit/6228b17708e509faaf73b0c2e266f690bc902071))
+
 ## [1.2.0](https://github.com/TaliaMarine/dovecot-mailviewer/compare/v1.1.3...v1.2.0) (2027-01-02)
 
 
