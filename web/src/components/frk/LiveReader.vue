@@ -1,12 +1,14 @@
 <script setup lang="ts">
 // The reader for real mail. The server has already sanitised the HTML. It is cleaned again here and shown in the same
 // sandboxed frame as the prototype's (mail/frame.ts), where nothing can run or load.
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { mdiArrowLeft, mdiDownload, mdiPaperclip } from '@mdi/js'
 import { cleanForFrame, frameDocument, hostOf, FRAME_SANDBOX } from '@/mail/frame'
 import { useMailFrame } from '@/composables/useMailFrame'
 import { describe, type Problem } from '@/api/problems'
 import type { MessageDetail } from '@/composables/useLiveMail'
+import { chooseKind } from '@/preview/kinds'
+import LivePreviewDialog from './LivePreviewDialog.vue'
 
 const props = defineProps<{
   message: MessageDetail | null
@@ -43,6 +45,11 @@ const names = (list: { name?: string; address: string }[]) => list.map(who).join
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`)
 const href = (i: number) => `/api/v1/messages/${encodeURIComponent(props.message!.id)}/attachments/${i}`
 const sourceHref = computed(() => `/api/v1/messages/${encodeURIComponent(props.message?.id ?? '')}/raw`)
+const previewDialog = ref<InstanceType<typeof LivePreviewDialog>>()
+/** Files that are shown inline or as a card with their text: not the ones that are download-only (programs, SVG, web pages, mislabelled). */
+const canPreview = (a: { filename: string; content_type: string; size: number }) => !['risky', 'svg', 'html', 'mismatch'].includes(chooseKind({ mime: a.content_type, filename: a.filename, size: a.size }).reason ?? '')
+const preview = (a: { index: number; filename: string; content_type: string; size: number }) =>
+  props.message && previewDialog.value?.show({ messageId: props.message.id, index: a.index, filename: a.filename, mime: a.content_type, size: a.size })
 const shown = computed(() => (props.message?.attachments ?? []).filter((a) => !a.inline || a.filename))
 </script>
 
@@ -115,6 +122,7 @@ const shown = computed(() => (props.message?.attachments ?? []).filter((a) => !a
           <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="mdiPaperclip" /></svg>
           <a :href="href(a.index)" download class="name">{{ a.filename }}</a>
           <span class="size tnum">{{ size(a.size) }}</span>
+          <button v-if="canPreview(a)" type="button" class="act previewbtn" :aria-label="`Preview ${a.filename}`" @click="preview(a)">Preview</button>
           <svg class="dl" viewBox="0 0 24 24" aria-hidden="true"><path :d="mdiDownload" /></svg>
         </li>
       </ul>
@@ -135,6 +143,7 @@ const shown = computed(() => (props.message?.attachments ?? []).filter((a) => !a
       <p class="lead">Select a message to read it.</p>
       <p class="dim">j and k move through the list.</p>
     </div>
+    <LivePreviewDialog ref="previewDialog" />
   </article>
 </template>
 
@@ -294,6 +303,10 @@ h1 {
 }
 .name {
   color: var(--frk-ink);
+}
+.previewbtn {
+  padding: 1px 8px;
+  font-size: 12px;
 }
 .size {
   color: var(--frk-ink-muted);
