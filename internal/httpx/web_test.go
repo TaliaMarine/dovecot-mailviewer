@@ -18,9 +18,12 @@ import (
 func appHandler(t *testing.T, hsts bool, lim *Limiter) http.Handler {
 	t.Helper()
 	web, err := webui.New(fstest.MapFS{
-		"index.html":       {Data: []byte(`<div id="app"></div>`)},
-		"assets/app-1.js":  {Data: []byte("x=1")},
-		"assets/app-1.css": {Data: []byte("a{}")},
+		"index.html":                            {Data: []byte(`<div id="app"></div>`)},
+		"assets/app-1.js":                       {Data: []byte("x=1")},
+		"assets/app-1.css":                      {Data: []byte("a{}")},
+		"pdf-host/index.html":                   {Data: []byte(`<script type="module" src="host.mjs"></script>`)},
+		"pdf-host/host.mjs":                     {Data: []byte("x=1")},
+		"pdf-host/vendor/pdf.worker.classic.js": {Data: []byte("y=1")},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -145,5 +148,56 @@ func TestLoadingTheAppDoesNotUseUpTheAPIAllowance(t *testing.T) {
 	// The limit also protects unknown API paths, so they cannot be used to probe without cost.
 	if w := get(h, "/api/v1/zzz"); w.Code != http.StatusTooManyRequests {
 		t.Errorf("an unknown API path escaped the limit: %d", w.Code)
+	}
+}
+
+// Decision FB-A3: the PDF preview host is the one page that may be framed, and the only one that may run script in a frame. Its
+// headers are narrowed to that one route, and nothing else of the server is any less strict for it.
+func TestOnlyThePDFHostMayBeFramed(t *testing.T) {
+	h := appHandler(t, false, nil)
+
+	host := get(h, "/pdf-host/index.html")
+	if host.Code != 200 {
+		t.Fatalf("the host page: %d", host.Code)
+	}
+	if got := host.Header().Get("X-Frame-Options"); got != "SAMEORIGIN" {
+		t.Errorf("the host page: X-Frame-Options %q", got)
+	}
+	csp := host.Header().Get("Content-Security-Policy")
+	if csp != webui.PDFHostCSP || !strings.Contains(csp, "frame-ancestors 'self'") || strings.Contains(csp, "frame-ancestors 'none'") {
+		t.Errorf("the host page: policy %q", csp)
+	}
+	// The security headers every answer gets are still there.
+	for name, want := range map[string]string{"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cross-Origin-Opener-Policy": "same-origin"} {
+		if host.Header().Get(name) != want {
+			t.Errorf("the host page: %s = %q", name, host.Header().Get(name))
+		}
+	}
+
+	// Its script may be read by a frame without an origin; it is not itself a page.
+	js := get(h, "/pdf-host/host.mjs")
+	if js.Header().Get("Access-Control-Allow-Origin") != "*" || js.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("the host script: %v", js.Header())
+	}
+	if js.Header().Get("X-Frame-Options") != "DENY" || js.Header().Get("Content-Security-Policy") != "default-src 'none'; frame-ancestors 'none'" {
+		t.Errorf("a script of the host may be framed or has a page policy: %v", js.Header())
+	}
+
+	// Nothing else may be framed: the app's page, the API, an attachment, a probe. And none of them is readable across origins.
+	for _, p := range []string{"/", "/m", "/pdf-host", "/assets/app-1.js", "/api/v1/meta", "/api/v1/messages/x/attachments/0", "/healthz", "/metrics", "/mcp"} {
+		w := get(h, p)
+		if got := w.Header().Get("X-Frame-Options"); got != "DENY" {
+			t.Errorf("%s: X-Frame-Options %q", p, got)
+		}
+		if !strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+			t.Errorf("%s: policy %q", p, w.Header().Get("Content-Security-Policy"))
+		}
+		if w.Header().Get("Access-Control-Allow-Origin") != "" {
+			t.Errorf("%s: readable across origins", p)
+		}
+	}
+	// The app's page may frame a page of its own origin (the host), and no other address.
+	if page := get(h, "/m").Header().Get("Content-Security-Policy"); !strings.Contains(page, "frame-src 'self'") {
+		t.Errorf("the app's page could not frame the host: %q", page)
 	}
 }

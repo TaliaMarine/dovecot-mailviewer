@@ -247,3 +247,118 @@ func TestTheTypeTableCoversWhatABuildContains(t *testing.T) {
 		}
 	}
 }
+
+// The PDF preview host (decision FB-A3): a static page that runs pdf.js in an iframe without an origin. Its files are the one
+// place the app lets itself be framed, so its headers are tested here, and the rest of the build is shown not to share them.
+func hostBuild() fstest.MapFS {
+	b := build()
+	b["pdf-host/index.html"] = &fstest.MapFile{Data: []byte(`<!doctype html><script type="module" src="host.mjs"></script>`)}
+	b["pdf-host/host.mjs"] = &fstest.MapFile{Data: []byte(`import "./vendor/pdf.min.mjs"`)}
+	b["pdf-host/vendor/pdf.min.mjs"] = &fstest.MapFile{Data: []byte(big)}
+	b["pdf-host/vendor/pdf.worker.classic.js"] = &fstest.MapFile{Data: []byte(big)}
+	b["pdf-host/vendor/wasm/openjpeg.wasm"] = &fstest.MapFile{Data: []byte("\x00asm\x01\x00\x00\x00")}
+	b["pdf-host/vendor/cmaps/78-EUC-H.bcmap"] = &fstest.MapFile{Data: []byte("\x01\x02")}
+	return b
+}
+
+func TestThePDFHostPageHasItsOwnPolicyAndMayBeFramedByTheApp(t *testing.T) {
+	h, err := New(hostBuild())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := do(h, "GET", "/pdf-host/index.html")
+	if w.Code != 200 || w.Header().Get("Content-Type") != "text/html; charset=utf-8" {
+		t.Fatalf("%d %q", w.Code, w.Header().Get("Content-Type"))
+	}
+	if got := w.Header().Get("Content-Security-Policy"); got != PDFHostCSP {
+		t.Errorf("policy %q", got)
+	}
+	if got := w.Header().Get("X-Frame-Options"); got != "SAMEORIGIN" {
+		t.Errorf("X-Frame-Options %q", got)
+	}
+	if got := w.Header().Get("Access-Control-Allow-Origin"); got != "*" {
+		t.Errorf("a frame without an origin reads its own script by CORS: %q", got)
+	}
+	if got := w.Header().Get("Cache-Control"); got != "no-cache" {
+		t.Errorf("its files are not named by a hash: %q", got)
+	}
+}
+
+func TestThePDFHostPolicyIsAsNarrowAsPdfJsAllows(t *testing.T) {
+	directives := map[string]string{}
+	for _, d := range strings.Split(PDFHostCSP, "; ") {
+		name, value, _ := strings.Cut(d, " ")
+		directives[name] = value
+	}
+	want := map[string]string{
+		"default-src":     "'none'",
+		"script-src":      "'self' 'wasm-unsafe-eval'", // never inline, never eval
+		"worker-src":      "blob: 'self'",
+		"connect-src":     "'self'",
+		"img-src":         "blob: data:",
+		"frame-ancestors": "'self'",
+		"base-uri":        "'none'",
+		"form-action":     "'none'",
+	}
+	for name, v := range want {
+		if directives[name] != v {
+			t.Errorf("%s: %q, want %q", name, directives[name], v)
+		}
+	}
+	// WebAssembly may compile ('wasm-unsafe-eval'); JavaScript may not be made from strings.
+	withoutWasm := strings.ReplaceAll(PDFHostCSP, "'wasm-unsafe-eval'", "")
+	for _, bad := range []string{"unsafe-eval", "http:", "https:", "*", "ws:"} {
+		if strings.Contains(withoutWasm, bad) {
+			t.Errorf("the host's policy contains %q", bad)
+		}
+	}
+	if strings.Contains(directives["script-src"], "unsafe-inline") {
+		t.Error("inline script is allowed")
+	}
+	// The app's own policy now names frames, and only this origin's.
+	if !strings.Contains(CSP, "frame-src 'self'") || !strings.Contains(CSP, "frame-ancestors 'none'") {
+		t.Errorf("the app's policy: %q", CSP)
+	}
+}
+
+func TestOnlyTheHostsFilesCarryTheFramingAndCORSHeaders(t *testing.T) {
+	h, err := New(hostBuild())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Every file of the host is readable by its frame, but only the page has the policy and the framing exception.
+	for _, p := range []string{"/pdf-host/host.mjs", "/pdf-host/vendor/pdf.min.mjs", "/pdf-host/vendor/pdf.worker.classic.js", "/pdf-host/vendor/wasm/openjpeg.wasm", "/pdf-host/vendor/cmaps/78-EUC-H.bcmap"} {
+		w := do(h, "GET", p)
+		if w.Code != 200 {
+			t.Errorf("%s: %d", p, w.Code)
+		}
+		if w.Header().Get("Access-Control-Allow-Origin") != "*" {
+			t.Errorf("%s: no CORS header", p)
+		}
+		if w.Header().Get("Content-Security-Policy") != "" || w.Header().Get("X-Frame-Options") != "" {
+			t.Errorf("%s: a file that is not the page has page headers: %q %q", p, w.Header().Get("Content-Security-Policy"), w.Header().Get("X-Frame-Options"))
+		}
+		if w.Header().Get("Cache-Control") != "no-cache" {
+			t.Errorf("%s: %q", p, w.Header().Get("Cache-Control"))
+		}
+	}
+	// And the rest of the app does not get them: it is never framed, and not readable across origins.
+	for _, p := range []string{"/", "/m", "/assets/index-abc.js", "/favicon.svg"} {
+		w := do(h, "GET", p)
+		if w.Header().Get("Access-Control-Allow-Origin") != "" || w.Header().Get("X-Frame-Options") == "SAMEORIGIN" {
+			t.Errorf("%s leaked the host's headers", p)
+		}
+	}
+	if do(h, "GET", "/").Header().Get("Content-Security-Policy") != CSP {
+		t.Error("the app's page lost its policy")
+	}
+	if ct := do(h, "GET", "/pdf-host/vendor/wasm/openjpeg.wasm").Header().Get("Content-Type"); ct != "application/wasm" {
+		t.Errorf("wasm is typed %q: the browser refuses to compile anything else", ct)
+	}
+	if do(h, "GET", "/pdf-host/vendor/missing.mjs").Code != 404 {
+		t.Error("a missing file of the host is not a 404")
+	}
+	if w := do(h, "GET", "/pdf-host/../index.html"); w.Header().Get("X-Frame-Options") == "SAMEORIGIN" {
+		t.Error("a path trick reached the framing exception")
+	}
+}
