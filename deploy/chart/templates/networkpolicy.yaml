@@ -22,6 +22,12 @@ spec:
       toPorts: [{ports: [{port: "8080", protocol: TCP}]}]
     - fromEntities: [host]          # the kubelet's probes
       toPorts: [{ports: [{port: "8080", protocol: TCP}]}]
+    {{- if and .Values.mcp.enabled $np.mcpIngressNamespace }}
+    - fromEndpoints:                # the MCP endpoint, for agents inside the cluster or the VPN
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ $np.mcpIngressNamespace }}
+      toPorts: [{ports: [{port: {{ .Values.mcp.port | quote }}, protocol: TCP}]}]
+    {{- end }}
   egress:
     - toEntities: [kube-apiserver]
     - toEndpoints:

@@ -1,0 +1,15 @@
+{{- if .Values.mcp.enabled }}
+# The MCP endpoint, on a Service of its own: the route does not point here, so it is not on the public address (G-34).
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "franking.fullname" . }}-mcp
+  labels:
+    {{- include "franking.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "franking.selector" (dict "Release" .Release "Chart" .Chart "Values" .Values "component" "web") | nindent 4 }}
+  ports:
+    - {name: mcp, port: 80, targetPort: mcp}
+{{- end }}

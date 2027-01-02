@@ -32,11 +32,21 @@ spec:
             # The web pod also writes the exports (role export) and serves them, so the files are on its own disk.
             - {name: FRK_ROLES, value: "api,export"}
             - {name: FRK_EXPORT_DIR, value: /exports}
+            {{- if .Values.mcp.enabled }}
+            - {name: FRK_MCP_ENABLED, value: "true"}
+            - {name: FRK_MCP_ADDR, value: {{ printf ":%d" (int .Values.mcp.port) | quote }}}
+            - {name: FRK_MCP_URL, value: {{ .Values.mcp.url | quote }}}
+            - {name: FRK_MCP_TOKEN_MAX_DAYS, value: {{ .Values.mcp.tokenMaxDays | quote }}}
+            - {name: FRK_MCP_TOKEN_NO_EXPIRY, value: {{ .Values.mcp.allowNoExpiry | quote }}}
+            {{- end }}
             - {name: FRK_EXPORT_TTL, value: {{ .Values.export.ttl | quote }}}
             - {name: FRK_EXPORT_MAX_MESSAGES, value: {{ .Values.export.maxMessages | quote }}}
             {{- include "franking.env" . | nindent 12 }}
           ports:
             - {name: http, containerPort: 8080}
+            {{- if .Values.mcp.enabled }}
+            - {name: mcp, containerPort: {{ .Values.mcp.port }}}
+            {{- end }}
           readinessProbe:
             httpGet: {path: /readyz, port: http}
             periodSeconds: 10

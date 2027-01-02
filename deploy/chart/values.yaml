@@ -35,6 +35,15 @@ web:
   resources:
     requests: {cpu: 50m, memory: 96Mi}
     limits: {cpu: 500m, memory: 256Mi}
+# The MCP endpoint for AI agents (docs/spec/10), with personal access tokens made in the app. It is off by default. When it is on,
+# it is served on its own port and its own Service (ClusterIP), which the route does not point at, so that it is reached from inside the
+# cluster or the VPN only (G-34), while the web address stays public.
+mcp:
+  enabled: false
+  port: 8090
+  url: ""              # what clients are told to use, for example https://mcp.internal.example.com/mcp; empty: the web address + /mcp
+  tokenMaxDays: 365
+  allowNoExpiry: false
 # Exports (docs/spec/09): selections of mail written to files by the web pod, kept for ttl, and downloaded through the app.
 export:
   size: 5Gi          # the room for the files: the biggest export plus the ones kept
@@ -94,6 +103,8 @@ networkPolicy:
   remoteImages: true
   # Who may reach the web pods on 8080: the pods of this namespace (your gateway or ingress controller).
   ingressNamespace: ""
+  # Who may reach the MCP port (8090), when mcp.enabled: the pods of this namespace. Empty: nobody but the cluster's own rules.
+  mcpIngressNamespace: ""
   # Where the sign-in provider is reached. Cilium matches after the service has been translated to its pods and pod ports.
   identityProvider:
     namespace: ""

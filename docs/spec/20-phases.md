@@ -152,6 +152,8 @@ Frontend
 - A real MCP client connects with a PAT and searches. A token restricted to lens "VIP" cannot read anything outside it (isolation test). Revocation takes effect on the next call. Scope errors return a proper 403 `insufficient_scope`.
 - A token without `organize:write` cannot tag, even if the tool is listed.
 
+
+**Status (2027-01-02): P4 is built** (MCP-1 to MCP-6, docs/ops/mcp.md): access tokens with scopes, restrictions in the planner, activity and audit; the endpoint with search, read, attachments, tags, cases, undo and exports; *Settings → Connections*; off unless `FRK_MCP_ENABLED`, on a port of its own in the chart.
 ---
 
 ## P4b — File browser over attachments (designed, L; chapter 15; slice 1 is in v1)
