@@ -69,6 +69,8 @@ type ShelfFilter struct {
 	Sender string // an address
 	Year   int    // the year the carrying message arrived (UTC)
 	Name   string // part of the file name
+
+	noExt bool // files with no extension (the file browser's "(none)" directory); set by the file browser only
 }
 
 // ShelfParams is a request for the shelf.
@@ -166,6 +168,9 @@ func (s *Service) rowsCTE(ctx context.Context, userID int64, root query.Node, f 
 	if f.Ext != "" && omit != "ext" {
 		conds = append(conds, "e.ext = "+c.arg(f.Ext))
 	}
+	if f.noExt && omit != "ext" {
+		conds = append(conds, "e.ext is null")
+	}
 	if f.Size != "" && omit != "size" {
 		conds = append(conds, "x.size_class = "+c.arg(f.Size))
 	}
@@ -183,11 +188,11 @@ func (s *Service) rowsCTE(ctx context.Context, userID int64, root query.Node, f 
 		extra += " and (" + cond + ")"
 	}
 	cte := fmt.Sprintf(`sel as (
-  select c.id, coalesce(c.thread_id, -c.id) as tk, c.received_at, c.subject, c.from_name, c.from_addr
+  select c.id, coalesce(c.thread_id, -c.id) as tk, c.received_at, c.subject, c.from_name, c.from_addr, c.from_domain
   from contents c where c.has_attachments and %s and %s
 ),
 r as (
-  select at.sha256, at.content_id, at.idx, at.filename, at.mime, at.size_bytes, s.tk, s.received_at, s.subject, s.from_name, s.from_addr,
+  select at.sha256, at.content_id, at.idx, at.filename, at.mime, at.size_bytes, s.tk, s.received_at, s.subject, s.from_name, s.from_addr, s.from_domain,
     x.kind, e.ext, x.size_class
   from attachments at join sel s on s.id = at.content_id
   cross join lateral (select %s as ext) e
@@ -238,6 +243,16 @@ func readCursor(sortName, cur string) (int64, []byte, error) {
 // Shelf lists the files of the messages a query selects, newest first by default. Files that were hashed are listed once, with how
 // many messages and conversations carried them.
 func (s *Service) Shelf(ctx context.Context, userID int64, p ShelfParams) (ShelfPage, error) {
+	root, err := s.parseOptional(p.Query)
+	if err != nil {
+		return ShelfPage{}, err
+	}
+	return s.shelfOf(ctx, userID, root, p, true)
+}
+
+// shelfOf is Shelf for a query that is parsed already (p.Query is not read), with or without the facets. The file browser builds its
+// query as a tree, so that the terms of the person's own query keep their meaning at the top level.
+func (s *Service) shelfOf(ctx context.Context, userID int64, root query.Node, p ShelfParams, facets bool) (ShelfPage, error) {
 	var out ShelfPage
 	if err := p.Filter.check(); err != nil {
 		return out, err
@@ -252,10 +267,6 @@ func (s *Service) Shelf(ctx context.Context, userID int64, p ShelfParams) (Shelf
 	}
 	if p.Limit <= 0 || p.Limit > 200 {
 		p.Limit = 50
-	}
-	root, err := s.parseOptional(p.Query)
-	if err != nil {
-		return out, err
 	}
 	pool, err := s.Users.For(ctx, userID)
 	if err != nil {
@@ -357,7 +368,9 @@ order by g.sortval desc, g.sha256 desc`, cte, sortVal, having, sortVal, c.arg(in
 	}
 	run(0, func() (err error) { out.Total, err = s.shelfCount(ctx, userID, pool, root, p.Filter); return })
 	run(1, func() (err error) { out.Pending, err = s.shelfPending(ctx, userID, pool, root); return })
-	s.shelfFacets(ctx, userID, pool, root, p.Filter, &out.Facets, run, 2)
+	if facets {
+		s.shelfFacets(ctx, userID, pool, root, p.Filter, &out.Facets, run, 2)
+	}
 	wg.Wait()
 	for _, err := range errs {
 		if err != nil {
