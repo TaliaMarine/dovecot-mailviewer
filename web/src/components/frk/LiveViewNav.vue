@@ -1,8 +1,8 @@
 <script setup lang="ts">
-// The places of the app besides the mail itself: the people in it, and every attachment in it (docs/spec/06 §5, §7).
-import { mdiAccountMultipleOutline, mdiPaperclip } from '@mdi/js'
+// The places of the app besides the mail itself: the people in it, every attachment in it, and the files as a tree (docs/spec/06 §5, §7, 15).
+import { mdiAccountMultipleOutline, mdiFolderMultipleOutline, mdiPaperclip } from '@mdi/js'
 
-export type Place = 'mail' | 'people' | 'shelf'
+export type Place = 'mail' | 'people' | 'shelf' | 'files'
 defineProps<{ view: Place }>()
 const emit = defineEmits<{ open: [place: Place] }>()
 </script>
@@ -16,6 +16,10 @@ const emit = defineEmits<{ open: [place: Place] }>()
     <button type="button" class="place" :aria-current="view === 'shelf' ? 'page' : undefined" @click="emit('open', view === 'shelf' ? 'mail' : 'shelf')">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="mdiPaperclip" /></svg>
       <span>Attachments</span>
+    </button>
+    <button type="button" class="place" :aria-current="view === 'files' ? 'page' : undefined" @click="emit('open', view === 'files' ? 'mail' : 'files')">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="mdiFolderMultipleOutline" /></svg>
+      <span>Files</span>
     </button>
   </nav>
 </template>

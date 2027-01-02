@@ -25,6 +25,7 @@ export const ORDER = [
   'filters-and-facets',
   'organizing',
   'people-and-attachments',
+  'files',
   'exports',
   'palette-and-keys',
   'ai-agents',

@@ -135,6 +135,7 @@ test.describe('help', () => {
     test.setTimeout(180_000)
     await page.goto('/m?help=getting-started')
     const dlg = help(page)
+    await expect(dlg).toBeVisible()
     const titles = await dlg.getByRole('navigation', { name: 'Help pages' }).locator('.name').allInnerTexts()
     expect(titles.length).toBeGreaterThanOrEqual(10)
     for (const title of titles) {

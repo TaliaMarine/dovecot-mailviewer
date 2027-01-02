@@ -98,6 +98,23 @@ Single-letter shortcuts work in the mail view when you are **not typing in a tex
 | `[` | show or hide the folder sidebar (on a phone: open it over the list) |
 | `/` | jump to the search bar |
 
+### In the Files place
+
+These work when you are **not typing in a text field**. The Files place is described in [Files](files.md).
+
+| Keys | Action |
+|---|---|
+| `/` | jump to the scope box |
+| `[` / `]` | previous / next root (Labels, People, Folders, Dates, Types) |
+| `↑` `↓` `←` `→`, `Home`, `End` in the tree | move between directories, open and close them |
+| `Enter` in the tree | open the directory |
+| `↑` `↓` (and `←` `→` in the grid), `Home`, `End` in the list | move between files; `Shift` with an arrow extends the choice |
+| `Space` | choose or unchoose the file with the focus |
+| `Enter` | open the file in the preview |
+| `o` | show the message of the file, in the mail view |
+| `l` | label the chosen files, or the file with the focus |
+| `Esc` | clear the chosen files, then the scope |
+
 ### In the search bar
 
 | Keys | Action |

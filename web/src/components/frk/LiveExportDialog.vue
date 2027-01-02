@@ -17,9 +17,10 @@ const layout = ref<AttachmentLayout>('flat')
 const busy = ref(false)
 
 /** Opens the dialog for a selection, described in words ("the 1,204 messages that match this search"). */
-function show(target: { label: string; selection: Selection }) {
+function show(target: { label: string; selection: Selection; format?: ExportFormat }) {
   label.value = target.label
   selection.value = target.selection
+  if (target.format) format.value = target.format
   props.exports.clearError()
   dialog.value?.showModal()
 }
