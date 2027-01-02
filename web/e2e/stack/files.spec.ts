@@ -13,18 +13,19 @@ test.afterEach(async ({ page }) => {
 })
 
 /**
- * Files are found once their attachments are hashed; the endpoint says how many messages are still to be read (`pending`), and the
- * place says so too. A long-lived dev database can hold a backlog of such messages that a sync never clears (their copies are gone from
- * the server), so this waits for files to be listed, not for `pending` to reach 0. The words inside the PDFs are searchable once the text
- * pass has read them, so a test that searches for a word waits for that word (`wordsReady`).
+ * Files are found once their attachments are hashed and read; the endpoint says how many messages are still to be read (`pending`), and
+ * the place says so too. So this waits, as the other specs do, for the index to finish and for `pending` to reach 0.
  */
 async function waitForIndex(page: Page) {
   await expect
-    .poll(async () => ((await (await page.request.get('/api/v1/files?root=type&recursive=true&limit=1')).json()) as { total: number }).total, {
-      timeout: 120_000,
-      intervals: [1_000],
-    })
-    .toBeGreaterThan(0)
+    .poll(async () => ((await (await page.request.get('/api/v1/sync')).json()) as { indexing: boolean }).indexing, { timeout: 120_000, intervals: [1_000] })
+    .toBe(false)
+  await expect
+    .poll(async () => {
+      const r = (await (await page.request.get('/api/v1/files?root=type&recursive=true&limit=1')).json()) as { pending: number; total: number }
+      return r.pending === 0 && r.total > 0
+    }, { timeout: 120_000, intervals: [1_000] })
+    .toBe(true)
 }
 
 /** Waits until a word inside the seeded PDFs is searchable: the text pass has read them. */
