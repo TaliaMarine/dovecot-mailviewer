@@ -107,7 +107,7 @@ lens:Work -lens:VIP
 lens:Invoices date:2025
 ```
 
-If you name a lens that does not exist you get "no lens is called that". If two lenses end up using each other, Franking refuses with the chain: `Work → Clients → Work`. Lens names are not case sensitive; quote names with spaces: `lens:"Clients in Belgium"`.
+These examples assume lenses with those names; use yours. If you name a lens that does not exist you get "no lens is called that". If two lenses end up using each other, Franking refuses with the chain: `Work → Clients → Work`. Lens names are not case sensitive; quote names with spaces: `lens:"Clients in Belgium"`.
 
 ## Tips
 

@@ -213,6 +213,8 @@ bundle:newsletters older:1y
 thread:1234
 ```
 
+The lens examples assume lenses called VIP, Work and Invoices: use the names of your own lenses (a name that does not exist is refused with "no lens is called that").
+
 Bundles are `human`, `newsletters`, `receipts` (also `invoices`), `notifications`, `outreach`, `security`, `calendar` and `personal`. A lens can use another lens; a lens that ends up using itself is refused with the chain that loops.
 
 `tag:Clients` alone finds only messages tagged exactly `Clients`. Add `/*` to include everything below it.
