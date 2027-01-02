@@ -8,6 +8,7 @@ const DAY = 86_400_000
 describe('expiry', () => {
   it('counts down in days, then hours', () => {
     expect(expiryText({ expires_at: at(23 * DAY + 3600_000) }, NOW)).toBe('expires in 23 days')
+    expect(expiryText({ expires_at: at(30 * DAY - 2000) }, NOW)).toBe('expires in 30 days')
     expect(expiryText({ expires_at: at(DAY + 3600_000) }, NOW)).toBe('expires in 25 hours')
     expect(expiryText({ expires_at: at(3 * 3600_000) }, NOW)).toBe('expires in 3 hours')
     expect(expiryText({ expires_at: at(1 * DAY * 3) }, NOW)).toBe('expires in 3 days')

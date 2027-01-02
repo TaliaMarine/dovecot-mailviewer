@@ -2,7 +2,7 @@
 // Settings → Connections (docs/spec/10 §3): the access tokens that let an MCP client (an AI assistant, say) use the person's archive.
 // A token has scopes, it can be limited to part of the mail, and it can be revoked at once. Its secret is shown once, when it is made
 // or rotated, and is never kept here.
-import { computed, nextTick, ref, useId } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import { describe } from '@/api/problems'
 import { useTokens, type NewToken, type Token, type TokenChange } from '@/composables/useTokens'
 import { BUNDLE_NAMES, endpointUrl, expiryText, isLive, relative, restrictionWords, scopeLabel } from '@/composables/tokenText'
@@ -29,6 +29,9 @@ const confirmRevoke = ref<number | null>(null)
 const confirmAll = ref(false)
 const message = ref('')
 const now = ref(Date.now())
+
+// What "in 23 days" counts from: the moment the list was read.
+watch(tokens.tokens, () => (now.value = Date.now()))
 
 const problem = computed(() => (tokens.error.value ? tokens.error.value.detail || describe(tokens.error.value) : ''))
 const live = computed(() => tokens.tokens.value.filter((t) => isLive(t, now.value)))

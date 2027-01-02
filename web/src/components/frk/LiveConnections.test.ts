@@ -25,7 +25,7 @@ const options = {
     { name: 'organize:write', description: 'Tags.', default: false },
   ],
 }
-const soon = new Date(Date.now() + 23.5 * 86_400_000).toISOString()
+const soon = new Date(Date.now() + 23.2 * 86_400_000).toISOString()
 const token = (extra: object = {}) => ({ id: 1, name: 'Laptop', prefix: 'frk_pat_ab12', scopes: ['mail:search'], restrictions: {}, created_at: '2027-01-01T00:00:00Z', expires_at: soon, ...extra })
 
 function stub(state: { tokens: object[] }, extra?: (method: string, path: string, body: unknown) => Response | undefined) {

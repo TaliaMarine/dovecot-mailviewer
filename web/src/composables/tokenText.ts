@@ -27,7 +27,7 @@ export function relative(at: string | Date, now: number): string {
   const abs = Math.abs(ms)
   const m = Math.floor(abs / 60_000)
   const h = Math.floor(abs / 3_600_000)
-  const d = Math.floor(abs / 86_400_000)
+  const d = Math.round(abs / 86_400_000) // to the nearest day: a token made for 30 days says 30
   const span = abs < 60_000 ? '' : m < 60 ? plural(m, 'minute') : h < 48 ? plural(h, 'hour') : plural(d, 'day')
   if (!span) return ms < 0 ? 'just now' : 'in less than a minute'
   return ms < 0 ? `${span} ago` : `in ${span}`

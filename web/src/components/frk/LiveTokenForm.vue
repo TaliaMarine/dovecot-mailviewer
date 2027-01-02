@@ -89,11 +89,11 @@ const groups = computed(() => [
 
 <template>
   <form class="form" novalidate @submit.prevent="submit">
-    <label class="field">
-      <span>Name</span>
-      <input v-model="name" type="text" maxlength="80" autocomplete="off" required placeholder="Claude Code on my laptop" :aria-describedby="`${uid}-name`" />
+    <div class="field">
+      <label :for="`${uid}-nameinput`">Name</label>
+      <input :id="`${uid}-nameinput`" v-model="name" type="text" maxlength="80" autocomplete="off" required placeholder="Claude Code on my laptop" :aria-describedby="`${uid}-name`" />
       <span :id="`${uid}-name`" class="hint">So you can tell tokens apart in the list and in the activity.</span>
-    </label>
+    </div>
 
     <fieldset v-if="!editing" class="group">
       <legend>Expires</legend>
@@ -132,11 +132,11 @@ const groups = computed(() => [
           <label v-for="c in g.choices" :key="c" class="choice"><input v-model="picks[g.id]" type="checkbox" :value="c" /> {{ c }}</label>
         </div>
       </fieldset>
-      <label class="field">
-        <span>Nothing older than</span>
-        <input v-model="notBefore" type="date" placeholder="YYYY-MM-DD" />
-        <span class="hint">A date as YYYY-MM-DD. Leave it empty for no limit.</span>
-      </label>
+      <div class="field">
+        <label :for="`${uid}-floor`">Nothing older than</label>
+        <input :id="`${uid}-floor`" v-model="notBefore" type="date" placeholder="YYYY-MM-DD" :aria-describedby="`${uid}-floor-hint`" />
+        <span :id="`${uid}-floor-hint`" class="hint">A date as YYYY-MM-DD. Leave it empty for no limit.</span>
+      </div>
     </details>
 
     <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
