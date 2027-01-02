@@ -105,6 +105,24 @@ test.describe('files', () => {
     await expect(count(page)).toContainText(/[\d,]+ files/)
   })
 
+  test('points to the guides: Files help, and how an AI fills the empty label tree', async ({ page }) => {
+    await enter(page)
+    const help = page.getByRole('dialog', { name: 'Help' })
+    await files(page).getByRole('button', { name: 'Files help' }).click()
+    await expect(help.getByRole('heading', { level: 3, name: 'Files' })).toBeVisible()
+    await expect(page).toHaveURL(/help=files/)
+    await page.keyboard.press('Escape')
+    await expect(help).toBeHidden()
+    await expect(page).not.toHaveURL(/help=/)
+    await expect(files(page)).toBeVisible()
+    await files(page).getByRole('button', { name: 'How an AI fills it' }).click()
+    await expect(help.getByRole('heading', { level: 3, name: 'Driving an AI with MCP' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await files(page).getByRole('button', { name: 'Search help', exact: true }).click()
+    await expect(help.getByRole('heading', { level: 3, name: 'Search' })).toBeVisible()
+    await page.keyboard.press('Escape')
+  })
+
   test('opens a PDF and a picture in the preview, with the message that carried them', async ({ page }) => {
     await enter(page)
     await openPdfs(page)
