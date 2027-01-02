@@ -18,3 +18,5 @@ export FRK_AUTH_RATE_LIMIT_BURST="${FRK_AUTH_RATE_LIMIT_BURST:-100}"
 # Dovecot, as the app reaches it. Dev Dovecot is self-signed, so its certificate is trusted explicitly.
 export FRK_IMAP_ADDR="${FRK_IMAP_ADDR:-localhost:1993}"
 export FRK_IMAP_CA_FILE="${FRK_IMAP_CA_FILE:-deploy/dev/certs/tls.crt}"
+# The MCP endpoint and the access tokens of Settings → Connections (docs/spec/10) are on in the dev stack.
+export FRK_MCP_ENABLED="${FRK_MCP_ENABLED:-true}"
