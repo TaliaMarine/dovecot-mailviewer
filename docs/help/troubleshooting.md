@@ -85,6 +85,8 @@ Franking reads the text of attachments so that words inside them can be found:
 - OCR is never perfect, especially on small or crooked print. Search for a distinctive word instead of a whole sentence, and use the star form.
 - Attachment text ranks **lowest**: a word in the subject or body comes before the same word in a PDF.
 
+To check that a word really sits in an attachment, search `attachment:word`: it looks nowhere else. If a bare word finds the message but `attachment:word` does not, the word is in the subject or the body, not in the file.
+
 If you know a message has a PDF with a word and the search does not find it, check in the Attachments shelf that the file is listed (it may still be waiting to be read: the shelf says how many messages are), then open the PDF to see whether it is a scan.
 
 ## The radar finds nothing

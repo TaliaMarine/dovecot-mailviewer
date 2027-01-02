@@ -111,7 +111,7 @@ claude mcp add --transport http franking http://localhost:8090/mcp --header "Aut
 | `get_thread` | a whole conversation, oldest first; bodies only when asked | read |
 | `search_attachments` | files matching a search, each distinct file once | attachments |
 | `get_attachment` | one attachment as base64, up to 1 MB | attachments |
-| `get_attachment_text` | the text of one attachment (PDF, Word, Excel, text), at most 64 KB | attachments |
+| `get_attachment_text` | the stored text of one attachment (PDF, Word, Excel, text, OCR), 64 KB at a time (`offset` reads on) | attachments |
 | `create_tag` | make a tag (slashes nest, up to 6 levels, 128 characters) | organize |
 | `tag_messages` | add and remove tags on messages chosen by ids or by a search | organize |
 | `add_to_case` | put messages in a case | organize |
@@ -161,6 +161,7 @@ WORKFLOW
 Step 1. Survey.
  - Call list_tags, list_lenses and list_cases to see how I already organise.
  - Call facet_counts with a broad query (for example "newer:1y") to see the size and the folders.
+ - To find what documents say, search inside attachments only with attachment:word (for example attachment:invoice has:pdf), and read one with get_attachment_text (the text of PDFs, Word and Excel files and OCR of scans is stored, so it costs nothing to fetch).
  - Read a varied sample with search_messages (several queries, 25 results each, grouped by sender with group "sender" to see who writes most) and open perhaps 10 to 20 messages with get_message to understand the kinds of mail. My mail is in Dutch, French and English: labels should be in one consistent language (ask me which if it is not obvious).
 Step 2. Propose.
  - Write a proposed scheme: the tags you would use (as a tree), what each one means in one line, and the search query that would select its messages, with how many messages that query matches today (use facet_counts). Note what you are unsure about and what will stay unlabelled.
@@ -180,7 +181,7 @@ Step 4. Report.
 LIMITS TO RESPECT
  - Searches return at most 200 results in total, 100 per page: narrow by date rather than paging on.
  - At most 5,000 messages change per call, and 60 calls a minute: go steadily.
- - Message text is cut at 64 KB; attachments are read with get_attachment_text, not fetched.
+ - Message text is cut at 64 KB; attachments are read with get_attachment_text (64 KB a time, give offset to read on), not fetched.
 
 Begin with step 1 and tell me what you find.
 ```
@@ -196,6 +197,7 @@ from:@acme.example date:2025-03
 tag:Clients/Acme/* date:2025-03
 -has:tag newer:3m
 bundle:receipts -has:tag date:2025
+attachment:"total due" has:pdf newer:1y
 ```
 
 ## Three shorter prompts for other jobs

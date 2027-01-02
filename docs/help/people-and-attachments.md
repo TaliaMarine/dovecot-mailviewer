@@ -101,4 +101,11 @@ You can also fetch all the files of a search at once, as an export: [Exports](ex
 
 ## Words inside attachments
 
-The text of PDFs, Word and Excel documents and plain text files is read and searched together with the message. A bare word such as `insurance` finds a message whose only mention is inside a PDF, ranked below messages that mention it in the subject or body. Scanned pages without real text are read by OCR where that is switched on. Things that cannot be read (too large, password protected, unusual types) simply have no text. See [Troubleshooting](troubleshooting.md).
+The text of PDFs, Word and Excel documents and plain text files is read and searched together with the message. A bare word such as `insurance` finds a message whose only mention is inside a PDF, ranked below messages that mention it in the subject or body. To look **only** inside attachments, use `attachment:insurance`: it ignores the subject, the people and the body, and in the shelf it lists only the files that contain the word.
+
+```query
+attachment:insurance
+attachment:"total due" has:pdf
+attachment:invoice* newer:1y
+```
+ Scanned pages without real text are read by OCR where that is switched on. Things that cannot be read (too large, password protected, unusual types) simply have no text. See [Troubleshooting](troubleshooting.md).

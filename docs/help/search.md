@@ -250,6 +250,7 @@ Clicking a bar of the timeline puts `date:yyyy-mm` in your search (replacing any
 | `ext:pdf` | an attachment has this file extension (no dot needed) |
 | `mime:image/*` | an attachment has this type; `*` matches any subtype |
 | `filename:` | an attachment's file name; use `*` for any run of characters and `?` for one |
+| `attachment:word` | the word is **inside an attachment** (its text, or its name), and nowhere else is looked at. Use `attachment:"a phrase"` for words in order, and `attachment:plum*` for a beginning |
 
 ```query
 size:>10MB
@@ -263,9 +264,18 @@ filename:"annual report"
 has:attachment -ext:pdf
 ```
 
+Searching **inside** attachments only:
+
+```query
+attachment:insurance
+attachment:"wire transfer" date:2025
+has:pdf attachment:invoice
+attachment:plumb* -attachment:draft
+```
+
 A `filename:` without `*` or `?` matches part of the name, so `filename:invoice` finds `invoice-2025-03.pdf` and `my invoices.zip`.
 
-Bare words also look inside the **text of attachments** (PDFs, Word and Excel files, text files and scanned pages that could be read). Those matches rank lowest, so a word in the subject comes first. Unreadable or very large attachments simply have no text. Scanned documents are read by OCR where possible; see [Troubleshooting](troubleshooting.md).
+Bare words also look inside the **text of attachments** (PDFs, Word and Excel files, text files and scanned pages that could be read), together with the subject, the people and the body. Those matches rank lowest, so a word in the subject comes first. To look **only** inside attachments, write `attachment:word`: `insurance` finds a mail that says it anywhere; `attachment:insurance` finds only mail with an attachment that says it (or is named so). In the Attachments shelf and the Files place, `attachment:insurance` lists just the files that contain the word, not their sibling attachments. Unreadable or very large attachments simply have no text. Scanned documents are read by OCR where possible; see [Troubleshooting](troubleshooting.md).
 
 ### Follow-up: `awaiting:` and `unanswered:`
 
