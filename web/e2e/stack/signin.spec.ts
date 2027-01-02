@@ -15,7 +15,7 @@ test('alice signs in through Authentik and lands in her mail', async ({ page }) 
   await page.getByRole('button', { name: 'Account menu for Alice Example' }).click()
   await expect(page.getByText('alice@franking.test')).toBeVisible()
   await expect(page.getByText('User', { exact: true })).toBeVisible()
-  await expect(page.getByText('Administrator')).toHaveCount(0)
+  await expect(page.getByText('Administrator', { exact: true })).toHaveCount(0)
 })
 
 test('the session survives a reload and is invisible to scripts', async ({ page, context }) => {
@@ -33,7 +33,7 @@ test('the session survives a reload and is invisible to scripts', async ({ page,
 test('bob is an administrator', async ({ page }) => {
   await signInAndConnect(page, 'bob')
   await page.getByRole('button', { name: 'Account menu for Bob Example' }).click()
-  await expect(page.getByText('Administrator')).toBeVisible()
+  await expect(page.getByText('Administrator', { exact: true })).toBeVisible()
 })
 
 test('carol belongs to no group and gets the explanation page, not the app', async ({ page }) => {
