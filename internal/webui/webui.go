@@ -40,9 +40,29 @@ func Embedded() (fsys fs.FS, ok bool) {
 // CSP is the policy of the app's own document. Scripts come only from this origin. Styles may be inline because
 // Vuetify writes its theme as a <style> element at run time. Images are this origin and inline data: remote images
 // reach the page only through the server's image proxy, which is this origin. Message bodies sit in a sandboxed
-// srcdoc frame that inherits this policy and adds its own, stricter one (web/src/mail/frame.ts).
+// srcdoc frame that inherits this policy and adds its own, stricter one (web/src/mail/frame.ts). The only frame with an address
+// is the PDF preview host, which is this origin's own page (frame-src 'self'); every other answer of the server refuses to be
+// framed (frame-ancestors 'none' and X-Frame-Options: DENY), so 'self' lets nothing else in.
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; " +
-	"connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
+	"connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-src 'self'; frame-ancestors 'none'; object-src 'none'"
+
+// PDFHostDir is where the build puts the PDF preview host (web/pdf-host, docs/spec/15 section 6.3, decision FB-A3): a static page
+// that runs pdf.js inside an iframe without an origin (sandbox="allow-scripts", never allow-same-origin), and pdf.js itself.
+const PDFHostDir = "pdf-host/"
+
+// PDFHostCSP is the policy of the host's page, and of nothing else. It is the strictest that lets pdf.js work:
+//   - script-src 'self' 'wasm-unsafe-eval': the host's script and pdf.js, and WebAssembly (JPEG 2000, JBIG2, colour profiles);
+//     never inline script, never eval (pdf.js is also told isEvalSupported:false).
+//   - worker-src blob: 'self': pdf.js' worker starts from a blob of its own script (a frame without an origin may not load a
+//     worker from a URL).
+//   - connect-src 'self': the worker reads fonts, cmaps and wasm from this server's static files. The frame has no origin, so it
+//     sends no cookies and, without an Access-Control-Allow-Origin header on the API, can read nothing of it.
+//   - img-src and font-src blob: data:, style-src 'self' 'unsafe-inline': pictures, fonts and styles that pdf.js makes from the PDF.
+//   - frame-ancestors 'self': only the app itself may frame it.
+//
+// web/vite-plugins/pdfHost.ts has the same text for the development server; a test keeps the two equal.
+const PDFHostCSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src blob: 'self'; style-src 'self' 'unsafe-inline'; " +
+	"img-src blob: data:; font-src blob: data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 
 // types are the content types of what a build contains. They come first, so a file is typed the same on every system:
 // a minimal image has no /etc/mime.types to ask, and a developer's machine has one that may say something else.
@@ -52,6 +72,8 @@ var types = map[string]string{
 	".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
 	".webp": "image/webp", ".ico": "image/x-icon", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf",
 	".webmanifest": "application/manifest+json", ".txt": "text/plain; charset=utf-8",
+	// What the PDF preview host reads: WebAssembly, and the data of pdf.js (character maps, Type 1 fonts, colour profiles).
+	".wasm": "application/wasm", ".bcmap": "application/octet-stream", ".pfb": "application/octet-stream", ".icc": "application/octet-stream",
 }
 
 func contentType(name string, body []byte) string {
@@ -119,6 +141,8 @@ func newFile(name string, b []byte) *file {
 	switch {
 	case name == "index.html":
 		f.cache = "no-cache" // always revalidate: it names the hashed files of the current build
+	case strings.HasPrefix(name, PDFHostDir):
+		f.cache = "no-cache" // its files are not named by a hash, so the browser asks again (a 304 is cheap)
 	case strings.HasPrefix(name, "assets/"):
 		f.cache = "public, max-age=31536000, immutable" // the file name carries a hash of the content
 	default:
@@ -195,6 +219,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if f == h.index {
 		hd.Set("Content-Security-Policy", CSP)
 	}
+	if strings.HasPrefix(rel, PDFHostDir) {
+		pdfHostHeaders(hd, rel)
+	}
 	body, etag := f.body, f.etag
 	if f.gz != nil && acceptsGzip(r.Header.Get("Accept-Encoding")) {
 		body, etag = f.gz, f.gzTag
@@ -202,6 +229,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	hd.Set("ETag", etag)
 	http.ServeContent(w, r, f.name, time.Time{}, bytes.NewReader(body))
+}
+
+// pdfHostHeaders are what the files of the PDF preview host carry beyond the defaults, and the only place the app lets itself
+// be framed. The frame has an opaque origin, so its script, stylesheet and worker reads are cross-origin requests: the files
+// are public static code, so any origin may read them. The page alone has its own policy and may be framed by this origin.
+func pdfHostHeaders(hd http.Header, rel string) {
+	hd.Set("Access-Control-Allow-Origin", "*")
+	if rel == PDFHostDir+"index.html" {
+		hd.Set("Content-Security-Policy", PDFHostCSP)
+		hd.Set("X-Frame-Options", "SAMEORIGIN")
+	}
 }
 
 // acceptsGzip reads an Accept-Encoding value: gzip listed and not refused with q=0.
