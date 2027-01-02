@@ -408,6 +408,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The file browser: the files in a directory
+         * @description The files that sit directly in a directory, or in its whole subtree with recursive, one item for each distinct file (by SHA-256) however many messages carried it, newest first by default, in pages. Chosen by the same planner as a search. Each file carries the tags of its newest message, how it can be previewed, and where to open it in each root.
+         */
+        get: operations["list-files"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/dirs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The file browser: the child directories of a path, with how many files are in each
+         * @description A virtual file system over the attachments of the person's mail. The same file appears in every directory its messages qualify for; nothing is copied. Counts are distinct files of the whole subtree and are scoped by the query on screen, planned like a search, so ignored mail is in no count and an access token's restrictions apply. Every directory carries the search that selects its messages (query), so selecting a directory for a bulk action or an export is selecting a query.
+         */
+        get: operations["list-file-dirs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/ignore/messages/{id}": {
         parameters: {
             query?: never;
@@ -1930,6 +1970,114 @@ export interface components {
             ai: boolean;
             /** @description The MCP endpoint is enabled. */
             mcp: boolean;
+        };
+        FileDir: {
+            /**
+             * Format: int64
+             * @description Distinct files (by SHA-256) in the whole subtree, for the query on screen. A file that sits in two children counts once here, so the children do not add up to their parent.
+             */
+            files: number;
+            /** @description There are directories below this one: open it with GET /files/dirs. */
+            has_children: boolean;
+            /**
+             * Format: int64
+             * @description Distinct messages that carried those files.
+             */
+            messages: number;
+            /** @description The last part of the path, as it is shown. Directories are in natural order by name (2 before 10, not case-sensitive), and the pseudo directory "(no label)" is last. */
+            name: string;
+            /** @description The whole path of the directory in its root, one item for each level. Send it back as repeated path parameters to open the directory. */
+            path: string[];
+            /** @description Not part of the hierarchy itself: "(no label)", the files whose messages carry no tag. */
+            pseudo?: boolean;
+            /** @description The search that selects the messages of this directory's whole subtree, for bulk actions, exports and "search in this directory": tag:"Clients/Acme/*", from:@acme.be, from:jan@acme.be, in:"Projects/Q4", date:2025-03. It selects the messages with or without attachments: add has:attachment for those that carry files. Empty when the directory cannot be written as a search (a folder named like a keyword of the language, or a search longer than 500 characters). */
+            query: string;
+            /** @description The query selects exactly the messages of the directory. False for the directories of the type root, whose query is as near as the search language goes to the way files are sorted into kinds, and where the query is empty. */
+            query_exact: boolean;
+            /** @description A friendlier name when there is one: the sender's name for an address in the person root. */
+            title?: string;
+        };
+        FileEntry: {
+            /**
+             * Format: int64
+             * @description Messages that carried it, among the messages of this directory and this query.
+             */
+            copies: number;
+            /** @description The extension, lower case, without the dot. */
+            ext?: string;
+            /** @description The name on the newest message that carried it, in this directory and for this query. */
+            filename: string;
+            /** Format: date-time */
+            first_at: string;
+            /** @enum {string} */
+            kind: "image" | "pdf" | "document" | "spreadsheet" | "presentation" | "archive" | "media" | "other";
+            /** @description The tags on that newest message (a file has the labels of the messages that carried it). */
+            labels: string[];
+            /** Format: date-time */
+            last_at: string;
+            /** @description The newest message that carried it: open it, or download the file with GET /messages/{message_id}/attachments/{attachment_index}. */
+            latest: components["schemas"]["ShelfMessage"];
+            /** @description The type the message declared. */
+            mime: string;
+            /** @description Up to five other names the same file was sent under. */
+            other_names: string[];
+            /** @description Where the newest message puts the file: one directory for each of its labels (or "(no label)"), and one in each other root. The file is in other directories too, through its other messages. */
+            paths: components["schemas"]["FileLocation"][];
+            /**
+             * @description How the file can be shown in place: image (an <img> may draw it), pdf, text (shown as text, never as markup), or none. Nothing that a browser could run is ever previewed: not SVG, HTML or scripts.
+             * @enum {string}
+             */
+            preview: "image" | "pdf" | "text" | "none";
+            /** @description The SHA-256 of the file's bytes, in hex. It names the file. */
+            sha256: string;
+            /** Format: int64 */
+            size_bytes: number;
+            /**
+             * Format: int64
+             * @description Conversations those messages are in.
+             */
+            threads: number;
+        };
+        FileLocation: {
+            /** @description The directory, as GET /files/dirs and GET /files take it. */
+            path: string[];
+            /** @description One of the roots: label, person, folder, date or type. */
+            root: string;
+        };
+        FilesDirsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/FilesDirsOutputBody.json
+             */
+            readonly $schema?: string;
+            /** @description The child directories of the path. */
+            dirs: components["schemas"]["FileDir"][];
+            path: string[];
+            root: string;
+        };
+        FilesOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example /api/v1/FilesOutputBody.json
+             */
+            readonly $schema?: string;
+            items: components["schemas"]["FileEntry"][];
+            next_cursor?: string;
+            path: string[];
+            /**
+             * Format: int64
+             * @description Messages whose attachments are not read yet: their files are not listed until they are.
+             */
+            pending: number;
+            recursive: boolean;
+            root: string;
+            /**
+             * Format: int64
+             * @description Distinct files in the directory for this request, in all pages.
+             */
+            total: number;
         };
         HistogramBucket: {
             /** Format: int64 */
@@ -3891,6 +4039,84 @@ export interface operations {
                 };
                 content: {
                     "application/octet-stream": unknown;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-files": {
+        parameters: {
+            query: {
+                /** @description The hierarchy: label, person, folder, date or type. See GET /files/dirs. Any other value is a 400. */
+                root: string;
+                /** @description The directory, one path parameter for each level. Empty is the root of the hierarchy, which holds no files directly (use recursive). */
+                path?: string[] | null;
+                /** @description Include the whole subtree. Without it only the files that sit directly in the directory are listed: for a label, the files of messages tagged exactly that tag; for an address, that sender's; for a folder, that folder and not its subfolders; for a month, that month; for an extension, that extension. */
+                recursive?: boolean;
+                /** @description The search the person has on screen. File terms at its top level (ext:, mime:, filename:, has:pdf) choose which files are listed, as in the shelf. Empty is all shown mail. Ignored mail is never listed. */
+                q?: string;
+                sort?: "recent" | "size" | "copies";
+                limit?: number;
+                /** @description The next_cursor of the page before. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-file-dirs": {
+        parameters: {
+            query: {
+                /** @description The hierarchy to walk: label (the tags, nested by their slashes, plus the pseudo directory "(no label)"), person (the sender's domain, then the sender's address), folder (the mailboxes, split by each one's delimiter), date (the year, then the month the mail arrived, UTC), or type (the kind of file, then its extension). Any other value is a 400. */
+                root: string;
+                /** @description The directory whose children are wanted, one path parameter for each level, in order: ?path=Clients&path=Acme. Empty is the root of the hierarchy. Names are matched without regard to case. A path that is no directory has no children. */
+                path?: string[] | null;
+                /** @description The search the person has on screen, in the search language; counts are for the messages and files it selects. Empty is all shown mail. Ignored mail is never counted, and is:ignored or in:ignored is a 400. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesDirsOutputBody"];
                 };
             };
             /** @description Error */
