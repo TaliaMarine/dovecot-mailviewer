@@ -14,7 +14,7 @@ const props = defineProps<{
   /** What could finish the term being typed. Without it the box offers nothing. */
   suggest?: (term: TypedTerm) => Promise<Completion[]>
 }>()
-const emit = defineEmits<{ 'update:modelValue': [value: string]; submit: []; clear: [] }>()
+const emit = defineEmits<{ 'update:modelValue': [value: string]; submit: []; clear: []; help: [] }>()
 
 const input = ref<HTMLInputElement>()
 const errorId = useId()
@@ -143,7 +143,7 @@ function onKey(e: KeyboardEvent) {
       </li>
     </ul>
     <p class="sr-only" role="status">{{ open ? `${items.length} ${items.length === 1 ? 'suggestion' : 'suggestions'}` : '' }}</p>
-    <p v-if="error" :id="errorId" class="refusal" role="alert">{{ error }}</p>
+    <p v-if="error" :id="errorId" class="refusal" role="alert">{{ error }} <button type="button" class="helplink" @mousedown.prevent @click="emit('help')">Search help</button></p>
   </form>
 </template>
 
@@ -255,6 +255,16 @@ function onKey(e: KeyboardEvent) {
 .option .count {
   font-size: 12px;
   color: var(--frk-ink-muted);
+}
+.helplink {
+  all: unset;
+  color: var(--frk-registered);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.helplink:focus-visible {
+  outline: 2px solid var(--frk-registered);
+  outline-offset: 2px;
 }
 .sr-only {
   position: absolute;

@@ -16,7 +16,7 @@ docker build -f deploy/Dockerfile \
 The build has three stages: the web app (type check, the TypeScript 6 guard, `vite build`), the server (with the web
 app copied to `internal/webui/dist`, where it is embedded), and the final image. `deploy/Dockerfile.dockerignore`
 lets only the source reach the builder: the dev secrets, the git history and local builds are never in the build
-context.
+context. The web stage also takes `docs/help`: the in-app Help is those Markdown files, read by Vite at build time.
 
 For development without the image, `task build` makes `bin/frk` the same way, and `task e2e:embedded` runs the
 real-browser suite against it.
